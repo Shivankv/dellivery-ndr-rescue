@@ -38,7 +38,7 @@ class Turn:
 
 
 def initial_state(preferred_language: str | None, brand_cfg: BrandConfig, reason: str) -> dict:
-    lang = {"hi": "hi", "ta": "ta", "en": "en"}.get(preferred_language or "", "en")
+    lang = {"hi": "hi", "ta": "ta", "en": "en", "hinglish": "hinglish", "hi-en": "hinglish", "hi_latn": "hinglish"}.get((preferred_language or "").lower(), "en")
     if lang not in brand_cfg.languages:
         lang = brand_cfg.languages[0]
     return {

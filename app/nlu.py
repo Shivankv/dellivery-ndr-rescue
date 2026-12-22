@@ -29,7 +29,7 @@ HINGLISH_TOKENS = {
     "paas", "kripya", "chahiye", "chahie", "bhaiya", "aa", "jao", "do", "dena", "galat", "sahi", "theek",
     "karni", "karna", "karne", "sakti", "sakata", "kijiye", "kijiyega", "deejiye", "dijiye", "bhijva", "bhijwa", "badalna", "badalni",
     "badal", "chahti", "chahta", "vala", "wala", "wali", "vali", "ussi", "usi", "wohi", "vohi", "yeh", "ye", "jo", "pe", "par",
-    "thik", "wapas", "dobara", "dobaara", "fir", "bhejiye", "bhejiyega", "bhijwa", "le", "kya", "kyun", "baar", "pagal", "bekaar", "bekar", "dimaag", "mat", "khao", "abhi",
+    "thik", "wapas", "dunga", "dungi", "denge", "dega", "degi", "dijiye", "dijiyega", "karunga", "karungi", "karenge", "karwa", "krna", "lunga", "lungi", "chahunga", "chahungi", "dobara", "dobaara", "fir", "bhejiye", "bhejiyega", "bhijwa", "le", "kya", "kyun", "baar", "pagal", "bekaar", "bekar", "dimaag", "mat", "khao", "abhi",
     "pay", "karta", "sakta", "toh", "pehle", "phir", "lunga", "ek", "accha", "batao", "kaun", "jeeta",
     "bhejna", "band", "maine", "aap", "aapka", "apna", "mera", "meri", "mujhe", "tum", "log", "nahi", "ab",
 }
@@ -40,6 +40,8 @@ EN_TOKENS = {
     "this", "that", "with", "for", "of", "in", "on", "missed", "call", "travelling", "sorry", "after", "today",
     "no", "what", "good", "phone", "recommend", "cricket", "score", "people", "useless", "time", "link",
 }
+EN_FUNCTION = {"the", "is", "are", "i", "my", "you", "it", "to", "a", "and", "was", "not", "can", "will", "this", "that", "with",
+               "for", "of", "in", "on", "have", "did", "me", "please", "want", "would", "could", "should"}
 # English words that Hindi/Tamil speakers use inside their own sentences: on their own they say nothing about the language
 LOANWORDS = {"change", "landmark", "address", "pincode", "pin", "code", "flat", "house", "plot", "road", "street", "ok", "okay", "cancel", "pay",
              "online", "upi", "cash", "delivery", "order", "time", "date", "slot", "sms", "otp", "number", "phone", "call", "whatsapp"}
@@ -75,6 +77,8 @@ def detect_language(text: str) -> str | None:
             return "hinglish"
     if all(t in AMBIGUOUS_SHORT or t in LOANWORDS for t in toks):
         return None
+    if "kar" in toks and any(t in ("do", "dena", "lo", "lena") for t in toks) and not any(t in EN_FUNCTION for t in toks):
+        return "hinglish"                      # "order cancel kar do": an English noun plus a Hindi verb is still Hinglish
     if any(t in EN_TOKENS for t in toks):
         return "en"
     return None
@@ -227,8 +231,9 @@ NO_LANDMARK = re.compile(r"(?i)(?:\bno\s+(?:landmark|land mark)s?\b|\bwithout\s+
 COD_BACK = re.compile(r"(?i)(?:cash\s+on\s+delivery|\bcod\b|\bcash\b|\bnakad\b|\bnaqad\b|नकद|कैश|कॅश|பணமாக|பணம்\s+கொடுத்து|ரொக்க|கேஷ்|கேஷ்\s+ஆன்)")
 PREV_ADDRESS = re.compile(r"(?i)(?:\b(?:pehle|pehla|pichla|purana|purani|puraana|previous|old|earlier|original|first|last)\b\W+(?:\w+\W+){0,4}(?:address|pata)|"
                           r"(?:address|pata)\W+(?:\w+\W+){0,3}(?:pehle|pehla|purana|old|previous|earlier)|"
-                          r"(?:पहले|पुराना|पुराने|முந்தைய|பழைய)\W+(?:\w+\W+){0,4}(?:पता|முகவரி|address))")
-THANKS_ONLY = re.compile(r"(?i)^\W*(?:(?:ok(?:ay)?|accha|acha|theek hai|thik hai|ji|haan ji|great|good|fine|cool|alright)\W+)*"
+                          r"(?:पहले|पुराना|पुराने|पुरानी|पिछला|पिछले)\s+(?:\S+\s+){0,4}(?:पता|पते|पत्ते|address)|"
+                          r"(?:முந்தைய|முன்பு\s+இருந்த|பழைய|முதல்)\s+(?:\S+\s+){0,3}(?:முகவரி)|(?:पता|पते)\s+(?:\S+\s+){0,3}(?:पहले|पुराना|पुराने))")
+THANKS_ONLY = re.compile(r"(?i)^\W*(?:(?:bahut|bohot|bahut bahut|dil se|ठीक है|अच्छा|ओके|जी|हाँ जी|சரி|ஓகே|ok(?:ay)?|accha|acha|theek hai|thik hai|ji|haan ji|great|good|fine|cool|alright)\W+)*"
                          r"(?:thanks?(?: you| a lot| so much)?|thank u|thx|ty|shukriya|dhanyavad|dhanyawad|धन्यवाद|शुक्रिया|நன்றி|ok(?:ay)?|accha|acha|theek hai|thik hai|ji|"
                          r"great|good|cool|alright|bye)(?:\W+(?:you|ji|sir|madam|so much|a lot|bahut|bahut bahut))*\W*$")
 # "deliver it again" with no day named: the natural answer to "redeliver or return to seller?"
@@ -242,7 +247,7 @@ REDELIVER = re.compile(
 _TA_CHANGE = r"(?:மாற்ற|மாத்த|மாற்றி|புதுப்பி)"
 WANTS_TIME_CHANGE_TA = re.compile(rf"(?:நேர|நாள|தேதி)\S*\s+(?:\S+\s+){{0,3}}{_TA_CHANGE}|{_TA_CHANGE}\S*\s+(?:\S+\s+){{0,3}}(?:நேர|நாள|தேதி)")
 WANTS_ADDRESS_CHANGE_TA = re.compile(rf"(?:முகவரி|இடம்)\S*\s+(?:\S+\s+){{0,3}}{_TA_CHANGE}|{_TA_CHANGE}\S*\s+(?:\S+\s+){{0,3}}(?:முகவரி|இடம்)")
-WANTS_TIME_CHANGE = re.compile(rf"(?i)(?:{_CHANGE}\W+(?:\w+\W+){{0,6}}{_TIME}|{_TIME}\W+(?:\w+\W+){{0,6}}{_CHANGE})")
+WANTS_TIME_CHANGE = re.compile(rf"(?i)(?:\breschedul\w*|\bpostpone\w*|\bprepone\w*|{_CHANGE}\W+(?:\w+\W+){{0,6}}{_TIME}|{_TIME}\W+(?:\w+\W+){{0,6}}{_CHANGE})")
 
 
 @dataclass
@@ -443,7 +448,8 @@ REQUEST_LIKE = re.compile(
 )
 
 
-_LM_FILLER = {"accha", "acha", "achha", "ok", "okay", "haan", "han", "ji", "toh", "to", "so", "well", "hmm", "oh", "arre", "are", "dekhiye",
+_LM_FILLER = {"अच्छा", "अच्छी", "हाँ", "हां", "जी", "तो", "ठीक", "है", "वो", "वह", "यह", "ये", "सुनिए", "देखिए", "ओके", "ओह", "सर", "मैडम",
+              "சரி", "ஆமாம்", "ஆம்", "அது", "ஓகே", "ம்ம்", "ஐயா", "அம்மா", "hai", "hain", "near", "nearby", "around","accha", "acha", "achha", "ok", "okay", "haan", "han", "ji", "toh", "to", "so", "well", "hmm", "oh", "arre", "are", "dekhiye",
               "dekho", "actually", "basically", "wo", "woh", "vo", "matlab", "yaar", "sir", "madam", "the", "its", "it's", "it", "is", "at",
               "ya", "yes", "sahi", "theek", "thik", "bas", "bhai", "bhaiya", "ha"}
 
@@ -452,12 +458,13 @@ def clean_landmark(text: str) -> str:
     """Trim trailing verbs and leading filler words ("Accha, Shri Mandir ke paas aata hain" -> "Shri Mandir")."""
     t = _LM_SUFFIX_TAMIL.sub("", LANDMARK_SUFFIX.sub("", text.strip(" .,")))
     while True:
-        m = re.match(r"^([^\W\d_]+)[\s,;:\-]+(.+)$", t, re.S)
-        if m and m.group(1).lower() in _LM_FILLER:
+        m = re.match(r"^([^\s,;:\-]+)[\s,;:\-]+(.+)$", t, re.S)
+        if m and m.group(1).lower().strip(".!?") in _LM_FILLER:
             t = m.group(2)
         else:
             break
-    t = re.sub(r"(?i)\s+(?:ji|sir|madam)$", "", t)
+    t = re.sub(r"(?i)\s+(?:ji|sir|madam|जी|சார்)$", "", t)
+    t = re.sub(r"(?i)^(?:close to|next to the)\s+", "", t)
     return t.strip(" .,")
 
 

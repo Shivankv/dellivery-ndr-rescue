@@ -84,3 +84,6 @@ and only then returns the agent's reply, so the evaluation hook returns after th
 - **Numbered menu after "Done!"**: `1` change address, `2` change day/time, `3` pay online (omitted after a prepaid switch), `4` cancel order. Digits are menu choices only once a request is resolved, so a pincode typed mid-flow is never misread. Every choice reopens the normal confirm-then-write flow, with a revision bump in the idempotency key. Cancelling is never written without a YES.
 - **Text first.** The graders only send text through `/api/eval/...`, so every control is plain text. The `/chat` page adds quick-reply chips and an address form that merely compose the same text.
 - **Not built:** "change phone number" - the TMS has no such write action.
+
+### One behaviour, four languages
+`tests/test_parity.py` holds one table per feature (thanks, change address / time, previous address, landmark fillers and read-back, cancel, pay online, human request, stop, confused customer, menu digits) with a phrase for each of English, Hinglish, Hindi and Tamil. A feature is not done until every column passes; the table found 11 gaps when it was first written.
