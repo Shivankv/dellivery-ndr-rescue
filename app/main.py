@@ -5,6 +5,8 @@ import asyncio
 import contextlib
 import logging
 import os
+import random
+import uuid
 from datetime import datetime
 from typing import Any, Callable
 
@@ -16,7 +18,7 @@ from pydantic import BaseModel
 from .agent import Agent
 from .brands import BrandConfigs
 from .config import Settings
-from .fake_tms import FakeTms, load_events
+from .fake_tms import IST, FakeTms, load_events
 from .llm import LLM
 from .pii import install_log_filter
 from .service import Service
@@ -40,6 +42,19 @@ class StartReq(BaseModel):
     awb: str
 
 
+DEMO_KEY = "demo-sandbox"
+DEMO_REASONS = ("CUSTOMER_NOT_REACHABLE", "ADDRESS_ISSUE", "COD_NOT_READY", "CUSTOMER_REFUSED")
+
+
+DEMO_BRANDS = ("Wakefit", "boAt", "Mamaearth", "Lenskart", "Sugar Cosmetics")
+
+
+class DemoReq(BaseModel):
+    reason: str = "CUSTOMER_NOT_REACHABLE"
+    lang: str = "en"
+    brand: str = "Wakefit"
+
+
 def create_app(settings: Settings | None = None, tms_provider: Callable[[str], Any] | None = None,
                now_fn: Callable[[], datetime] | None = None) -> FastAPI:
     s = settings or Settings.from_env()
@@ -53,6 +68,10 @@ def create_app(settings: Settings | None = None, tms_provider: Callable[[str], A
         else:
             registry = TmsRegistry(s.tms_base_url, s.rate_limit_per_min)
             tms_provider = registry.get
+    # Self-serve demo chats run against a private in-memory TMS so they never touch a real tenant.
+    sandbox_tms = FakeTms(today_fn=lambda: datetime.now(IST).date())
+    real_provider = tms_provider
+    tms_provider = lambda key: sandbox_tms if key == DEMO_KEY else real_provider(key)  # noqa: E731
     llm = LLM(s, store=store)
     svc = Service(store, s, tms_provider, Agent(llm), BrandConfigs.load(os.path.join(ROOT, s.brand_config_path)), now_fn=now_fn)
 
@@ -183,6 +202,22 @@ def create_app(settings: Settings | None = None, tms_provider: Callable[[str], A
             return {"started": await svc.poll_once()}
         except TmsError as exc:
             raise HTTPException(502, f"TMS error {exc.status}")
+
+    @app.post("/api/demo/start")
+    async def demo_start(body: DemoReq):
+        """Start a throwaway conversation for the /chat page (sandbox TMS, fictional customer)."""
+        reason = body.reason if body.reason in DEMO_REASONS else "CUSTOMER_NOT_REACHABLE"
+        lang = body.lang if body.lang in ("en", "hi", "hinglish", "ta") else "en"
+        brand = body.brand if body.brand in DEMO_BRANDS else "Wakefit"
+        awb = "DEMO" + uuid.uuid4().hex[:8].upper()
+        ev = {"ndr_id": "N-" + awb, "awb": awb, "brand": brand, "reason_code": reason, "attempt_no": 1,
+              "payment_mode": "COD", "cod_amount": 1499,
+              "customer": {"name": "Demo Customer", "phone": "9" + "".join(random.choices("0123456789", k=9)),
+                           "preferred_language": lang},
+              "address": {"line1": "12 Demo Street", "city": "Pune", "pincode": "411001"}, "items": []}
+        sandbox_tms.events[awb] = ev
+        cid, opening = await svc.start_from_event(ev, api_key=DEMO_KEY, reuse=False)
+        return {"conversation_id": cid, "messages": [{"text": t} for t in opening]}
 
     @app.post("/api/admin/tick")
     async def admin_tick():

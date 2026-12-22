@@ -119,3 +119,4 @@ Hindi and Tamil templates were AI-written and have not had a native-speaker revi
 - **Reopen after confirmation:** if a customer changes their mind after "Done!" (new day/slot, new address, or prepaid to RTO), the conversation reopens, asks for a fresh YES and writes again under a new idempotency key (rev bump). RTO is final and never reopens.
 - **Tenant-scoped opt-out:** the local STOP block list is keyed by TMS API key plus phone hash, so one tenant's opt-outs never leak into another's.
 - **Robustness suite:** `tests/test_robustness.py` runs 76+ messy messages (typos, slang, Hinglish, Hindi, Tamil, Tanglish, wallets, landmarks, human-handoff, injection) through the agent.
+- **Try it yourself:** open `/chat`, pick a brand, situation and language; the bot opens the conversation and you reply as the customer. Demo chats use a private in-memory sandbox TMS (never a real tenant) and also show up in the ops console.

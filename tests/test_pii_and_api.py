@@ -109,3 +109,39 @@ def test_cannot_message_opted_out_customer_from_console():
     cid = c.post("/api/eval/conversations", json={"awb": "HOOK1", "tms_api_key": "k"}).json()["conversation_id"]
     c.post(f"/api/chat/{cid}/send", json={"text": "STOP"})
     assert c.post(f"/api/conversations/{cid}/reply", json={"text": "hi"}).status_code == 409
+
+
+def test_log_filter_keeps_uvicorn_access_records_formattable():
+    import logging
+    from uvicorn.logging import AccessFormatter
+    from app.pii import PIILogFilter
+    rec = logging.LogRecord("uvicorn.access", logging.INFO, "x", 1,
+                            '%s - "%s %s HTTP/%s" %d', ("10.1.27.2:54321", "GET", "/api/x/9876543210", "1.1", 200), None)
+    assert PIILogFilter().filter(rec)
+    out = AccessFormatter('%(client_addr)s - "%(request_line)s" %(status_code)s', use_colors=False).format(rec)
+    assert "9876543210" not in out and "200" in out and "10.1.27.2:54321" in out
+
+
+def test_log_filter_masks_phone_in_ordinary_messages():
+    import logging
+    from app.pii import PIILogFilter
+    rec = logging.LogRecord("app", logging.INFO, "x", 1, "sent to %s ok", ("+91 98765 43210",), None)
+    PIILogFilter().filter(rec)
+    assert "98765" not in rec.getMessage()
+    rec2 = logging.LogRecord("app", logging.INFO, "x", 1, "phone 9876543210 here", (), None)
+    PIILogFilter().filter(rec2)
+    assert "9876543210" not in rec2.getMessage()
+
+
+def test_demo_chat_runs_on_a_private_sandbox():
+    client, tms = _client()
+    r = client.post("/api/demo/start", json={"reason": "CUSTOMER_NOT_REACHABLE", "lang": "en", "brand": "boAt"})
+    assert r.status_code == 200
+    j = r.json()
+    assert j["messages"] and "boAt" in j["messages"][0]["text"]
+    out = client.post(f"/api/chat/{j['conversation_id']}/send", json={"text": "tomorrow morning"}).json()
+    assert "YES" in out["messages"][0]["text"]
+    out = client.post(f"/api/chat/{j['conversation_id']}/send", json={"text": "yes"}).json()
+    assert out["messages"]
+    assert tms.writes == []          # nothing reached the injected (real) TMS: the demo uses its own sandbox
+    assert client.get("/chat").status_code == 200
