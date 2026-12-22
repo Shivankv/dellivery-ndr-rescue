@@ -257,7 +257,8 @@ async def test_pincode_lookup_parses_the_india_post_shape_and_fails_open():
     lk = PincodeLookup("https://x.test/pincode", client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
     info = await lk.info("641012")
     assert info["state"] == "Tamil Nadu" and info["district"] == "Coimbatore" and city_matches("coimbatore", info)
-    assert await lk.info("111111") is None and await lk.info("123456") is None and await lk.info("12ab") is None
+    assert await lk.info("111111") == {"not_found": True}      # a definite "no such pincode"
+    assert await lk.info("123456") is None and await lk.info("12ab") is None     # unknown: stays fail-open
     assert not city_matches("Mumbai", info)
 
 
@@ -625,3 +626,27 @@ async def test_city_and_state_written_in_native_script_stay_out_of_line1(env, ad
     w = env.tms.writes_for("AWB1", "address")[-1]
     assert w["city"] == city, w
     assert not any(x in w["line1"] for x in ("கர்நாடகா", "பெங்களூரு", "महाराष्ट्र", "पुणे")), w
+
+
+async def test_a_pincode_missing_from_the_directory_is_questioned_once_then_accepted(env):
+    async def fn(pin):
+        return {"not_found": True} if pin == "560132" else None
+    env.svc.agent.pin_lookup = fn
+    cid, _ = await env.start(reason=AD, lang="en")
+    out = await say(env, cid, "Flat 302, Green Valley, 5th Main Road, near Agara Lake, Bengaluru 560132")
+    assert "560132" in out[0] and "couldn't find" in out[0], out
+    assert env.tms.writes_for("AWB1", "address") == []
+    out = await say(env, cid, "Flat 302, Green Valley, 5th Main Road, near Agara Lake, Bengaluru 560132")
+    assert "Please confirm" in out[0] and "560132" in out[0], out       # the customer insisted: go ahead
+    await say(env, cid, "YES")
+    assert env.tms.writes_for("AWB1", "address")[-1]["pincode"] == "560132"
+
+
+async def test_a_corrected_pincode_goes_straight_through(env):
+    async def fn(pin):
+        return {"not_found": True} if pin == "560132" else {"state": "Karnataka", "district": "Bengaluru", "places": ["HSR Layout"]}
+    env.svc.agent.pin_lookup = fn
+    cid, _ = await env.start(reason=AD, lang="en")
+    await say(env, cid, "Flat 302, Green Valley, 5th Main Road, near Agara Lake, Bengaluru 560132")
+    out = await say(env, cid, "560102")
+    assert "Please confirm" in out[0] and "560102" in out[0], out

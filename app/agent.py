@@ -536,6 +536,15 @@ class Agent:
                 info = await asyncio.wait_for(self.pin_lookup(pin), 3.5)
             except Exception:
                 info = None   # lookup down or slow: carry on without it
+            if info and info.get("not_found"):
+                if a.get("pin_warned") == pin:
+                    info = None                  # told once, the customer insists: the TMS has said it is serviceable, so go ahead
+                    turn.events.append(("pincode_not_listed_accepted", {}))
+                else:
+                    a["pin_warned"], a["pincode"] = pin, None
+                    turn.replies = [render("pin_not_found", lang, pin=pin)]
+                    turn.events.append(("pincode_not_listed", {}))
+                    return turn
             if info:
                 turn.events.append(("pincode_checked", {"state": info.get("state"), "district": info.get("district")}))
 

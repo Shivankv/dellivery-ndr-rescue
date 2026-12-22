@@ -173,3 +173,13 @@ async def test_back_to_pay_on_delivery_without_the_word_cash(env, lang):
     assert env.tms.writes_for("AWB1", "payment-mode")
     out = await say(env, cid, COD_PHRASE[lang])
     assert out and out[0].startswith(render("cod_back", lang)), out
+
+
+@pytest.mark.parametrize("lang", LANGS)
+async def test_pincode_not_in_directory_warning_in_every_language(env, lang):
+    async def fn(pin):
+        return {"not_found": True}
+    env.svc.agent.pin_lookup = fn
+    cid, _ = await env.start(reason=AD, lang=lang)
+    out = await say(env, cid, FIRST_ADDR[lang].replace("411021", "411999") + ", near Park" if lang == "en" else FIRST_ADDR[lang].replace("411021", "411999"))
+    assert out and out[0].startswith(render("pin_not_found", lang, pin="411999")[:15]), out

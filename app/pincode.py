@@ -1,7 +1,7 @@
 """Optional pincode -> (state, district) lookup, used only to avoid writing a WRONG city to the TMS.
 
 Safety rules: only the 6-digit pincode leaves the app (no customer data); short timeout; fail open (None) so the
-conversation never depends on this service; positive answers are cached.
+conversation never depends on this service; definite answers are cached. A pincode the directory does not list (`{"not_found": True}`) is a warning, never a block.
 Default source: the free India Post data behind https://api.postalpincode.in/pincode/<pin> (override with PINCODE_LOOKUP_URL).
 """
 from __future__ import annotations
@@ -39,6 +39,10 @@ class PincodeLookup:
             first = data[0] if isinstance(data, list) and data else data
             offices = (first or {}).get("PostOffice") or []
             if not offices:
+                if isinstance(first, dict) and str(first.get("Status", "")).lower() in ("error", "404") and "PostOffice" in first:
+                    out = {"not_found": True}      # a definite answer: the directory has no such pincode
+                    self._cache[pin] = out
+                    return out
                 return None
             out = {
                 "state": (offices[0].get("State") or "").strip() or None,

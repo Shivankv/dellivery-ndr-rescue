@@ -269,6 +269,15 @@ def slot_word(lang: str, slot: str) -> str:
     return SLOT_WORD.get(lang, SLOT_WORD["en"])[slot]
 
 
+PIN_NF = {
+    "pin_not_found": {
+        "en": "I couldn't find pincode {pin} in the postal directory. Please check it and send the pincode again. If it is correct, send it once more and I'll go ahead.",
+        "hi": "मुझे पोस्टल डायरेक्टरी में पिनकोड {pin} नहीं मिला। कृपया जाँचकर पिनकोड फिर से भेजें। अगर यह सही है, तो इसे एक बार और भेजें, मैं आगे बढ़ूँगा।",
+        "hinglish": "Mujhe postal directory mein pincode {pin} nahin mila. Kripya check karke pincode dobara bhejein. Agar sahi hai, toh ek baar aur bhejein, main aage badhunga.",
+        "ta": "அஞ்சல் பட்டியலில் பின்கோடு {pin} கிடைக்கவில்லை. சரிபார்த்து பின்கோடை மீண்டும் அனுப்புங்கள். சரியாக இருந்தால், இன்னொரு முறை அனுப்புங்கள், நான் தொடர்கிறேன்.",
+    },
+}
+
 COD_BACK = {
     "cod_back": {
         "en": "Once an order has been switched to online payment, I can't switch it back to cash here. I have passed your request to our support team to look at it.",
@@ -308,6 +317,7 @@ NO_LM = {
 
 T.update(NO_LM)
 T.update(COD_BACK)
+T.update(PIN_NF)
 
 
 def missing_text(lang: str, fields: list[str]) -> str:
