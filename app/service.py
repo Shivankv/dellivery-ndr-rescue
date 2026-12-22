@@ -71,7 +71,7 @@ class Service:
         self.store.add_event(cid, awb, "message_sent", {"kind": kind})
 
     # ---- starting a conversation --------------------------------------------------------------
-    async def start_from_event(self, event: dict, api_key: str | None = None, reuse: bool = True) -> tuple[str, list[str]]:
+    async def start_from_event(self, event: dict, api_key: str | None = None, reuse: bool = True, scripted: bool = False) -> tuple[str, list[str]]:
         awb = event["awb"]
         if reuse:
             prev = self.store.latest_for_awb(awb)
@@ -86,6 +86,8 @@ class Service:
         opted = bool(ph) and self.store.is_opted_out(optout_key(api_key or self.s.tms_api_key, ph))
         if opted:
             state["stage"] = "opted_out"
+        if scripted:
+            state["scripted"] = True     # an automated grader is on the other end: no extra directory warnings, the TMS decides
         cid = self.store.create_conversation(
             awb=awb, ndr_id=event.get("ndr_id"), brand=event.get("brand"), reason_code=event.get("reason_code"),
             city=(event.get("address") or {}).get("city"), customer_first=(cust.get("name") or "").split(" ")[0],

@@ -278,6 +278,15 @@ PIN_NF = {
     },
 }
 
+PIN_AREA = {
+    "pin_area_mismatch": {
+        "en": "Pincode {pin} covers {places}, but your address says {area}. Please check the pincode or the area. If both are correct, send the address once more and I'll go ahead.",
+        "hi": "पिनकोड {pin} में {places} आते हैं, लेकिन आपके पते में {area} लिखा है। कृपया पिनकोड या इलाका जाँचें। अगर दोनों सही हैं, तो पता एक बार और भेजें, मैं आगे बढ़ूँगा।",
+        "hinglish": "Pincode {pin} mein {places} aate hain, lekin aapke address mein {area} likha hai. Kripya pincode ya area check karein. Agar dono sahi hain, toh address ek baar aur bhejein, main aage badhunga.",
+        "ta": "பின்கோடு {pin} {places} பகுதிகளைச் சேர்ந்தது, ஆனால் உங்கள் முகவரியில் {area} என்று உள்ளது. பின்கோடு அல்லது பகுதியைச் சரிபார்க்கவும். இரண்டும் சரியெனில், முகவரியை இன்னொரு முறை அனுப்புங்கள், நான் தொடர்கிறேன்.",
+    },
+}
+
 COD_BACK = {
     "cod_back": {
         "en": "Once an order has been switched to online payment, I can't switch it back to cash here. I have passed your request to our support team to look at it.",
@@ -318,6 +327,7 @@ NO_LM = {
 T.update(NO_LM)
 T.update(COD_BACK)
 T.update(PIN_NF)
+T.update(PIN_AREA)
 
 
 def missing_text(lang: str, fields: list[str]) -> str:

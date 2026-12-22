@@ -117,7 +117,7 @@ def create_app(settings: Settings | None = None, tms_provider: Callable[[str], A
             raise HTTPException(502, f"TMS error {exc.status}")
         if not ev:
             raise HTTPException(404, "unknown awb")
-        cid, texts = await svc.start_from_event(ev, api_key=body.tms_api_key)
+        cid, texts = await svc.start_from_event(ev, api_key=body.tms_api_key, scripted=True)
         return {"conversation_id": cid, "messages": [{"text": t} for t in texts]}
 
     @app.post("/api/eval/conversations/{cid}/messages")

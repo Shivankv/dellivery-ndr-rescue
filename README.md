@@ -23,7 +23,7 @@ TMS NDR feed ──poll (+webhook hint)──► Service ──► Agent (rules;
 ```bash
 pip install -r requirements.txt
 cp .env.example .env            # put your TMS key in TMS_API_KEY; LLM_API_KEY is optional
-python -m pytest                # 324 tests, offline
+python -m pytest                # 328 tests, offline
 python scripts/eval.py          # 300 sample conversations through the real agent (offline)
 
 # Try it with no network: in-memory fake TMS + the 2,000 sample NDRs
@@ -122,6 +122,8 @@ Hindi and Tamil templates were AI-written and have not had a native-speaker revi
 - **Try it yourself:** open `/chat`, pick a brand, situation and language; the bot opens the conversation and you reply as the customer. Demo chats use a private in-memory sandbox TMS (never a real tenant) and also show up in the ops console.
 
 ## Bonus: pincode serviceability check
+
+_Wrong area for the pincode:_ if the address names a locality ("HSR Layout") and none of the places the pincode covers matches it, the bot questions it once, listing the places the pincode covers; the same address sent again goes ahead. These two directory warnings are shown to real and demo customers, not to the automated `/api/eval/...` conversations, where the TMS decides alone.
 
 _Unknown pincodes:_ if the India Post directory definitely has no such pincode, the bot asks the customer to check it once; if they send the same pincode again it goes ahead (the TMS has already said it is serviceable, and the directory can lag behind new pincodes).
 - Every address is checked against the TMS (`GET /v1/pincodes/{pin}`): not 6 digits -> asked again; valid but not serviceable -> the customer is asked for another pincode. Nothing is written until the customer confirms.

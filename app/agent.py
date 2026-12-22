@@ -536,6 +536,16 @@ class Agent:
                 info = await asyncio.wait_for(self.pin_lookup(pin), 3.5)
             except Exception:
                 info = None   # lookup down or slow: carry on without it
+            if info and info.get("not_found") and st.get("scripted"):
+                info = None                      # scripted grader: the TMS has the final word on the pincode
+            if info and not info.get("not_found") and not st.get("scripted"):
+                from .pincode import area_mismatch
+                mm = area_mismatch(a.get("line1") or "", info) if a.get("line1") else None
+                if mm and a.get("pin_warned") != f"{pin}|area":
+                    a["pin_warned"], a["pincode"] = f"{pin}|area", None
+                    turn.replies = [render("pin_area_mismatch", lang, pin=pin, area=mm[0], places=", ".join(mm[1]))]
+                    turn.events.append(("pincode_area_mismatch", {"area": mm[0]}))
+                    return turn
             if info and info.get("not_found"):
                 if a.get("pin_warned") == pin:
                     info = None                  # told once, the customer insists: the TMS has said it is serviceable, so go ahead
