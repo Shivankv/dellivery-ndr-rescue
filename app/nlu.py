@@ -223,6 +223,8 @@ NO_LANDMARK = re.compile(r"(?i)(?:\bno\s+(?:landmark|land mark)s?\b|\bwithout\s+
                          r"\bskip\b|\bnone\b|\bn/?a\b|\bnahi\s+hai\s+koi\b|"
                          r"(?:कोई\s+)?(?:लैंडमार्क|लैण्डमार्क)\s+(?:नहीं|नही)|(?:लैंडमार्क|लैण्डमार्क)\s+कोई\s+नहीं|"
                          r"(?:லேண்ட்மார்க்|லேண்ட் மார்க்|அடையாளம்)\s+(?:எதுவும்\s+)?இல்லை|அருகில்\s+எதுவும்\s+இல்லை)")
+# after a switch to online payment: "actually I will pay cash" (the TMS has no write that turns a prepaid order back into COD)
+COD_BACK = re.compile(r"(?i)(?:cash\s+on\s+delivery|\bcod\b|\bcash\b|\bnakad\b|\bnaqad\b|नकद|कैश|कॅश|பணமாக|பணம்\s+கொடுத்து|ரொக்க|கேஷ்|கேஷ்\s+ஆன்)")
 PREV_ADDRESS = re.compile(r"(?i)(?:\b(?:pehle|pehla|pichla|purana|purani|puraana|previous|old|earlier|original|first|last)\b\W+(?:\w+\W+){0,4}(?:address|pata)|"
                           r"(?:address|pata)\W+(?:\w+\W+){0,3}(?:pehle|pehla|purana|old|previous|earlier)|"
                           r"(?:पहले|पुराना|पुराने|முந்தைய|பழைய)\W+(?:\w+\W+){0,4}(?:पता|முகவரி|address))")
@@ -268,6 +270,7 @@ class Parsed:
     confused: bool = False
     wants_address_change: bool = False
     prev_address: bool = False
+    cod_back: bool = False
     redeliver: bool = False
     no_landmark: bool = False
     thanks: bool = False
@@ -407,9 +410,23 @@ STATES = [
     "Uttar Pradesh", "Madhya Pradesh", "West Bengal", "Bihar", "Punjab", "Haryana", "Odisha", "Assam", "Jharkhand",
     "Chhattisgarh", "Uttarakhand", "Himachal Pradesh", "Goa", "Jammu and Kashmir", "India",
 ]
+# the same places written in Hindi / Tamil script map to the English name used everywhere else
+CITY_ALIASES = {
+    "பெங்களூரு": "Bengaluru", "பெங்களூர்": "Bengaluru", "बेंगलुरु": "Bengaluru", "बेंगलूरु": "Bengaluru", "बैंगलोर": "Bengaluru", "बंगलौर": "Bengaluru",
+    "சென்னை": "Chennai", "चेन्नई": "Chennai", "கோயம்புத்தூர்": "Coimbatore", "கோவை": "Coimbatore", "कोयंबटूर": "Coimbatore",
+    "மதுரை": "Madurai", "மும்பை": "Mumbai", "मुंबई": "Mumbai", "புனே": "Pune", "पुणे": "Pune", "டெல்லி": "Delhi", "दिल्ली": "Delhi",
+    "ஹைதராபாத்": "Hyderabad", "हैदराबाद": "Hyderabad", "கொல்கத்தா": "Kolkata", "कोलकाता": "Kolkata", "அகமதாபாத்": "Ahmedabad", "अहमदाबाद": "Ahmedabad",
+    "ஜெய்ப்பூர்": "Jaipur", "जयपुर": "Jaipur", "லக்னோ": "Lucknow", "लखनऊ": "Lucknow", "கொச்சி": "Kochi", "திருச்சி": "Trichy",
+    "சேலம்": "Salem", "நாக்பூர்": "Nagpur", "नागपुर": "Nagpur", "இந்தூர்": "Indore", "इंदौर": "Indore", "பாட்னா": "Patna", "पटना": "Patna",
+}
+STATE_ALIASES = ["கர்நாடகா", "कर्नाटक", "தமிழ்நாடு", "तमिलनाडु", "மகாராஷ்டிரா", "महाराष्ट्र", "கேரளா", "केरल", "தெலங்கானா", "तेलंगाना",
+                 "ஆந்திரப் பிரதேசம்", "आंध्र प्रदेश", "குஜராத்", "गुजरात", "ராஜஸ்தான்", "राजस्थान", "உத்தரப் பிரதேசம்", "उत्तर प्रदेश",
+                 "மேற்கு வங்காளம்", "पश्चिम बंगाल", "பீகார்", "बिहार", "இந்தியா", "भारत"]
+CITIES += list(CITY_ALIASES)
+STATES += STATE_ALIASES
 _CITY_RX = re.compile(r"(?<![A-Za-z])(" + "|".join(sorted((re.escape(c) for c in CITIES), key=len, reverse=True)) + r")(?![A-Za-z])", re.I)
 _STATE_EXACT = {x.lower() for x in STATES}
-_CITY_EXACT = {x.lower(): x for x in CITIES}
+_CITY_EXACT = {x.lower(): CITY_ALIASES.get(x, x) for x in CITIES}
 
 ADDR_LABEL = re.compile(r"(?i)(?:full\s+|correct\s+|new\s+|delivery\s+)*(?:address|addr|முகவரி|पता)\s*[:：]")
 FIELD = re.compile(
@@ -583,6 +600,7 @@ def parse(text: str, today: date | None = None) -> Parsed:
     p.thanks = bool(THANKS_ONLY.match(t.strip()))
     p.wants_time_change = bool(WANTS_TIME_CHANGE.search(t) or WANTS_TIME_CHANGE_TA.search(t)) and not p.wants_address_change
     p.redeliver = bool(REDELIVER.search(t))
+    p.cod_back = bool(COD_BACK.search(t)) and not p.prepaid
     p.words = len(t.split())
     p.lang = detect_language(t)
     p.opt_out = bool(STOP_STRICT.match(t) and not re.match(r"(?i)^\W*(रद्द|ரத்து)\W*$", t)) or bool(OPT_OUT_LOOSE.search(t))

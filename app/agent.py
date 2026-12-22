@@ -127,6 +127,12 @@ class Agent:
                     p.prepaid = True
                 elif c == "4":
                     p.rto = True
+            if last == "switched_prepaid" and p.cod_back:
+                # no TMS action turns a prepaid order back into COD: be honest, and put it in front of a person
+                turn.replies = [render("cod_back", lang) + "\n\n" + menu_text(lang, prepaid=False)]
+                turn.needs_ops = True
+                turn.events.append(("cod_back_requested", {}))
+                return turn
             wants = p.wants_address_change or p.wants_time_change or p.prev_address or p.redeliver
             changes = (last in ("reattempt_scheduled", "address_updated") and (p.has_when or p.rto or p.prepaid or p.has_address or wants)) or \
                       (last == "switched_prepaid" and (p.rto or wants))

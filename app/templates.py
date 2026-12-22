@@ -269,6 +269,15 @@ def slot_word(lang: str, slot: str) -> str:
     return SLOT_WORD.get(lang, SLOT_WORD["en"])[slot]
 
 
+COD_BACK = {
+    "cod_back": {
+        "en": "Once an order has been switched to online payment, I can't switch it back to cash here. I have passed your request to our support team to look at it.",
+        "hi": "ऑनलाइन भुगतान पर बदलने के बाद मैं इसे यहाँ वापस कैश पर नहीं कर सकता/सकती। मैंने आपका अनुरोध हमारी सपोर्ट टीम को भेज दिया है।",
+        "hinglish": "Online payment par badalne ke baad main ise yahan wapas cash par nahin kar sakta/sakti. Maine aapka request hamari support team ko bhej diya hai.",
+        "ta": "ஆன்லைன் பேமெண்ட்டுக்கு மாற்றிய பிறகு, அதை இங்கே மீண்டும் பணமாக மாற்ற என்னால் முடியாது. உங்கள் கோரிக்கையை எங்கள் சப்போர்ட் குழுவுக்கு அனுப்பியுள்ளேன்.",
+    },
+}
+
 MENU_LINES = {
     "en": ("Need a change? Reply with a number:", "1 - Change delivery address", "2 - Change delivery day/time", "3 - Pay online instead of cash", "4 - Cancel the order"),
     "hi": ("कुछ बदलना है? नंबर लिखकर भेजें:", "1 - डिलीवरी का पता बदलें", "2 - डिलीवरी का दिन/समय बदलें", "3 - कैश की जगह ऑनलाइन भुगतान", "4 - ऑर्डर रद्द करें"),
@@ -298,6 +307,7 @@ NO_LM = {
 }
 
 T.update(NO_LM)
+T.update(COD_BACK)
 
 
 def missing_text(lang: str, fields: list[str]) -> str:

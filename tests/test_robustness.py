@@ -600,3 +600,28 @@ async def test_tamil_time_change_after_done(env, msg):
     out = await say(env, cid, msg)
     from app.templates import render
     assert out and out[0] == render("ask_day", "ta"), out
+
+
+# ---- found in a Tamil prepaid chat ------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("lang,msg", [("en", "Actually I changed my mind, I will pay cash on delivery"), ("hinglish", "Mera mann badal gaya, main cash dunga"),
+                                      ("hi", "मैं कैश में भुगतान करूँगा"), ("ta", "உண்மையில், எனது முடிவை மாற்றிக்கொண்டேன். நான் பணமாக (Cash on Delivery) செலுத்துகிறேன்.")])
+async def test_going_back_to_cash_after_prepaid_is_answered_honestly_and_sent_to_ops(env, lang, msg):
+    from app.templates import render
+    cid, _ = await env.start(reason="COD_NOT_READY", lang=lang)
+    await say(env, cid, "pay by UPI"); await say(env, cid, "yes")
+    assert env.tms.writes_for("AWB1", "payment-mode"), "setup: prepaid was not written"
+    out = await say(env, cid, msg)
+    assert out and out[0].startswith(render("cod_back", lang)), out
+    conv = env.svc.store.get_conversation(cid)
+    assert conv["needs_ops"] == 1, conv
+    assert len(env.tms.writes_for("AWB1", "payment-mode")) == 1 and env.tms.writes_for("AWB1", "rto") == []
+
+
+@pytest.mark.parametrize("addr,city", [("1650/51, 16வது மெயின் ரோடு, பனசங்கரி, பெங்களூரு, கர்நாடகா – 560050", "Bengaluru"),
+                                       ("फ्लैट 5, गुलाब विला, पुणे, महाराष्ट्र 411021", "Pune")])
+async def test_city_and_state_written_in_native_script_stay_out_of_line1(env, addr, city):
+    cid, _ = await env.start(reason=AD, lang="en", city="Mumbai")
+    await say(env, cid, addr); await say(env, cid, "no landmark"); await say(env, cid, "YES")
+    w = env.tms.writes_for("AWB1", "address")[-1]
+    assert w["city"] == city, w
+    assert not any(x in w["line1"] for x in ("கர்நாடகா", "பெங்களூரு", "महाराष्ट्र", "पुणे")), w
