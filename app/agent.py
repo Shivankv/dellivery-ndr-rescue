@@ -15,7 +15,7 @@ from typing import Awaitable, Callable
 from . import nlu
 from .brands import BrandConfig
 from .llm import LLM, apply_to_parsed
-from .templates import menu_text, missing_text, opening_key, render, slot_word
+from .templates import T, menu_text, missing_text, opening_key, render, slot_word
 
 RESCUE_OUTCOMES = {"reattempt_scheduled", "address_updated", "switched_prepaid"}
 MAX_UNCLEAR = 3
@@ -127,7 +127,7 @@ class Agent:
                     p.prepaid = True
                 elif c == "4":
                     p.rto = True
-            wants = p.wants_address_change or p.wants_time_change or p.prev_address
+            wants = p.wants_address_change or p.wants_time_change or p.prev_address or p.redeliver
             changes = (last in ("reattempt_scheduled", "address_updated") and (p.has_when or p.rto or p.prepaid or p.has_address or wants)) or \
                       (last == "switched_prepaid" and (p.rto or wants))
             if changes and not (p.yes and not p.has_when and not wants):
@@ -246,6 +246,17 @@ class Agent:
         # b0. "no landmark": the landmark is optional, so this answers the question
         if p.no_landmark and st["stage"] == "await_address" and cfg.allows("address") and not p.has_when:
             return await self._address(p, st, ndr, lang, check_pincode, turn)
+
+        # b1a. "please deliver again" without a day: ask which day (the natural answer to "redeliver or return?")
+        if p.redeliver and not (p.rto or p.has_when or p.has_address or p.opt_out) and cfg.allows("reattempt") \
+                and st["stage"] in ("open", "await_day", "await_slot", "await_address"):
+            if st["stage"] == "await_slot":
+                turn.replies = [render("ask_slot", lang)] if "ask_slot" in T else [render("ask_day", lang)]
+            else:
+                st["stage"], st["prompt"] = "await_day", "ask_day"
+                turn.replies = [render("ask_day", lang)]
+            turn.events.append(("intent", {"intent": "redeliver_without_day"}))
+            return turn
 
         # b1. "send it to the previous address": offer the address saved earlier in THIS chat, for confirmation
         if p.prev_address and cfg.allows("address"):

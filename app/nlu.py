@@ -29,7 +29,7 @@ HINGLISH_TOKENS = {
     "paas", "kripya", "chahiye", "chahie", "bhaiya", "aa", "jao", "do", "dena", "galat", "sahi", "theek",
     "karni", "karna", "karne", "sakti", "sakata", "kijiye", "kijiyega", "deejiye", "dijiye", "bhijva", "bhijwa", "badalna", "badalni",
     "badal", "chahti", "chahta", "vala", "wala", "wali", "vali", "ussi", "usi", "wohi", "vohi", "yeh", "ye", "jo", "pe", "par",
-    "thik", "wapas", "le", "kya", "kyun", "baar", "pagal", "bekaar", "bekar", "dimaag", "mat", "khao", "abhi",
+    "thik", "wapas", "dobara", "dobaara", "fir", "bhejiye", "bhejiyega", "bhijwa", "le", "kya", "kyun", "baar", "pagal", "bekaar", "bekar", "dimaag", "mat", "khao", "abhi",
     "pay", "karta", "sakta", "toh", "pehle", "phir", "lunga", "ek", "accha", "batao", "kaun", "jeeta",
     "bhejna", "band", "maine", "aap", "aapka", "apna", "mera", "meri", "mujhe", "tum", "log", "nahi", "ab",
 }
@@ -229,6 +229,17 @@ PREV_ADDRESS = re.compile(r"(?i)(?:\b(?:pehle|pehla|pichla|purana|purani|puraana
 THANKS_ONLY = re.compile(r"(?i)^\W*(?:(?:ok(?:ay)?|accha|acha|theek hai|thik hai|ji|haan ji|great|good|fine|cool|alright)\W+)*"
                          r"(?:thanks?(?: you| a lot| so much)?|thank u|thx|ty|shukriya|dhanyavad|dhanyawad|धन्यवाद|शुक्रिया|நன்றி|ok(?:ay)?|accha|acha|theek hai|thik hai|ji|"
                          r"great|good|cool|alright|bye)(?:\W+(?:you|ji|sir|madam|so much|a lot|bahut|bahut bahut))*\W*$")
+# "deliver it again" with no day named: the natural answer to "redeliver or return to seller?"
+REDELIVER = re.compile(
+    r"(?i)(?:\bre-?\s?deliver\w*|\bre-?\s?attempt\w*|\b(?:deliver|send|dispatch|bring|try)\w*\s+(?:it\s+|the\s+order\s+|delivery\s+|again\s+)?(?:once\s+)?again\b|"
+    r"\b(?:try|attempt)\s+(?:the\s+)?delivery\s+again\b|\bagain\s+deliver\w*|\bone\s+more\s+(?:time|try|attempt)\b|"
+    r"\b(?:dobara|dobaara|phir\s+se|fir\s+se|ek\s+baar\s+aur|ek\s+aur\s+baar|dubara)\s+(?:\w+\s+){0,3}(?:deliver\w*|delivery|bhej\w*|bhijw\w*|try|koshish|bhejiye)|"
+    r"\b(?:deliver\w*|delivery|bhej\w*|koshish)\s+(?:\w+\s+){0,2}(?:dobara|dobaara|phir\s+se|fir\s+se|dubara)\b|"
+    r"(?:दोबारा|दुबारा|फिर\s+से|एक\s+बार\s+और)\s*(?:\S+\s+){0,3}(?:डिलीवरी|डिलिवर|भेज|कोशिश)|(?:डिलीवरी|डिलिवर|भेज)\S*\s+(?:\S+\s+){0,2}(?:दोबारा|दुबारा|फिर\s+से)|"
+    r"(?:மீண்டும்|மறுபடியும்|மறுபடி|திரும்பவும்|இன்னொரு\s+முறை)\s*(?:\S+\s+){0,3}(?:டெலிவரி|முயற்சி|அனுப்ப|கொண்டு)|(?:டெலிவரி\S*)\s+(?:\S+\s+){0,2}(?:மீண்டும்|மறுபடியும்))")
+_TA_CHANGE = r"(?:மாற்ற|மாத்த|மாற்றி|புதுப்பி)"
+WANTS_TIME_CHANGE_TA = re.compile(rf"(?:நேர|நாள|தேதி)\S*\s+(?:\S+\s+){{0,3}}{_TA_CHANGE}|{_TA_CHANGE}\S*\s+(?:\S+\s+){{0,3}}(?:நேர|நாள|தேதி)")
+WANTS_ADDRESS_CHANGE_TA = re.compile(rf"(?:முகவரி|இடம்)\S*\s+(?:\S+\s+){{0,3}}{_TA_CHANGE}|{_TA_CHANGE}\S*\s+(?:\S+\s+){{0,3}}(?:முகவரி|இடம்)")
 WANTS_TIME_CHANGE = re.compile(rf"(?i)(?:{_CHANGE}\W+(?:\w+\W+){{0,6}}{_TIME}|{_TIME}\W+(?:\w+\W+){{0,6}}{_CHANGE})")
 
 
@@ -257,6 +268,7 @@ class Parsed:
     confused: bool = False
     wants_address_change: bool = False
     prev_address: bool = False
+    redeliver: bool = False
     no_landmark: bool = False
     thanks: bool = False
     wants_time_change: bool = False
@@ -565,11 +577,12 @@ def parse(text: str, today: date | None = None) -> Parsed:
     t = (text or "").strip()
     p = Parsed(text=t)
     p.confused = bool(CONFUSED.search(t))
-    p.wants_address_change = bool(WANTS_ADDRESS_CHANGE.search(t))
+    p.wants_address_change = bool(WANTS_ADDRESS_CHANGE.search(t) or WANTS_ADDRESS_CHANGE_TA.search(t))
     p.prev_address = bool(PREV_ADDRESS.search(t)) and not p.has_address
     p.no_landmark = bool(NO_LANDMARK.search(t))
     p.thanks = bool(THANKS_ONLY.match(t.strip()))
-    p.wants_time_change = bool(WANTS_TIME_CHANGE.search(t)) and not p.wants_address_change
+    p.wants_time_change = bool(WANTS_TIME_CHANGE.search(t) or WANTS_TIME_CHANGE_TA.search(t)) and not p.wants_address_change
+    p.redeliver = bool(REDELIVER.search(t))
     p.words = len(t.split())
     p.lang = detect_language(t)
     p.opt_out = bool(STOP_STRICT.match(t) and not re.match(r"(?i)^\W*(रद्द|ரத்து)\W*$", t)) or bool(OPT_OUT_LOOSE.search(t))

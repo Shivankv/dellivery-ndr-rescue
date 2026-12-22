@@ -566,3 +566,37 @@ async def test_text_the_chat_form_sends_is_understood(env, form):
     w = env.tms.writes_for("AWB1", "address")[-1]
     assert w["line1"] == "24B, Lakshmi Nagar" and w["city"] == "Coimbatore", w
     assert w["landmark"] in ("Murugan Temple", ""), w
+
+
+# ---- "deliver it again" without a day (found in a Tamil live chat) ---------------------------------------------------------
+@pytest.mark.parametrize("lang,msg", [
+    ("en", "please deliver again"), ("en", "Re-attempt the delivery please"), ("en", "try delivering it again"),
+    ("hinglish", "dobara deliver kar do"), ("hinglish", "phir se delivery karo please"), ("hinglish", "ek baar aur bhej dijiye"),
+    ("hi", "दोबारा डिलीवरी कर दीजिए"), ("hi", "फिर से डिलीवरी करें"),
+    ("ta", "மீண்டும் டெலிவரி செய்யுங்கள். நன்றி!"),
+    ("ta", "டெலிவரியை மீண்டும் முயற்சி செய்யுங்கள். தற்போதைய முகவரியே சரியானது."),
+    ("ta", "டெலிவரி நேரத்தை மாற்ற விரும்புகிறேன். தயவுசெய்து மீண்டும் டெலிவரி செய்ய ஏற்பாடு செய்யுங்கள்."),
+])
+async def test_redeliver_without_a_day_asks_which_day(env, lang, msg):
+    cid, _ = await env.start(reason=NR, lang=lang)
+    out = await say(env, cid, msg)
+    from app.templates import render
+    assert out and out[0] == render("ask_day", lang), out
+    assert env.tms.writes_for("AWB1") == []
+
+
+async def test_redeliver_never_cancels(env):
+    cid, _ = await env.start(reason=NR, lang="en")
+    await say(env, cid, "please deliver again")
+    assert env.tms.writes_for("AWB1", "rto") == []
+    out = await say(env, cid, "tomorrow evening"); out += await say(env, cid, "yes")
+    assert env.tms.writes_for("AWB1", "reattempt"), out
+
+
+@pytest.mark.parametrize("msg", ["நேரத்தை மாற்ற வேண்டும்", "டெலிவரி தேதியை மாற்ற விரும்புகிறேன்"])
+async def test_tamil_time_change_after_done(env, msg):
+    cid, _ = await env.start(reason=NR, lang="ta")
+    await say(env, cid, "நாளை காலை"); await say(env, cid, "yes")
+    out = await say(env, cid, msg)
+    from app.templates import render
+    assert out and out[0] == render("ask_day", "ta"), out
