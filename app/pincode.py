@@ -14,6 +14,17 @@ import httpx
 log = logging.getLogger("pincode")
 
 
+def _office_names(offices: list[dict]) -> list[str]:
+    """Post-office names without the type suffix or the bracketed note: "Ashoknagar (Bangalore)" -> "Ashoknagar"."""
+    out: list[str] = []
+    for o in offices:
+        n = re.sub(r"\s*\([^)]*\)", "", o.get("Name") or "")
+        n = re.sub(r"(?i)\s*\b[SBH]\.?O\b.*$", "", n).strip()
+        if n and n not in out:
+            out.append(n)
+    return sorted(out)
+
+
 class PincodeLookup:
     def __init__(self, base_url: str = "https://api.postalpincode.in/pincode", timeout: float = 2.5, client: httpx.AsyncClient | None = None):
         self.base_url = base_url.rstrip("/")
@@ -47,8 +58,8 @@ class PincodeLookup:
             out = {
                 "state": (offices[0].get("State") or "").strip() or None,
                 "district": (offices[0].get("District") or "").strip() or None,
-                "places": sorted({(o.get("Name") or "").strip() for o in offices if o.get("Name")}
-                                 | {(o.get("Block") or "").strip() for o in offices if o.get("Block")}),
+                "places": _office_names(offices),      # the "Office Name" column only
+                "blocks": sorted({(o.get("Block") or "").strip() for o in offices if o.get("Block")}),
             }
             self._cache[pin] = out
             return out
@@ -62,7 +73,7 @@ def city_matches(city: str, info: dict) -> bool:
     c = (city or "").strip().lower()
     if not c:
         return False
-    names = [info.get("district") or ""] + list(info.get("places") or [])
+    names = [info.get("district") or ""] + list(info.get("places") or []) + list(info.get("blocks") or [])
     return any(c in n.lower() or n.lower() in c for n in names if n)
 
 
@@ -85,14 +96,15 @@ def area_candidates(line1: str) -> list[tuple[str, str]]:
 
 
 def area_mismatch(line1: str, info: dict) -> tuple[str, list[str]] | None:
-    """(the locality the customer wrote, the places the pincode covers) when NONE of the address's localities fits the pincode."""
+    """(the locality the customer wrote, the post offices of the pincode) when NONE of the address's localities is one of them.
+    Only the post-office names (the "Office Name" column) are compared - never the district or block, which cover many areas."""
     cands = area_candidates(line1)
-    places = [re.sub(r"(?i)\s*\b[SBH]\.?O\b.*$", "", n).strip() for n in (info.get("places") or [])]
-    places = [n for n in places if n]
-    haystack = [x.lower() for x in places + [info.get("district") or ""] if x]
+    places = [re.sub(r"(?i)\s*\b[SBH]\.?O\b.*$", "", re.sub(r"\s*\([^)]*\)", "", n)).strip() for n in (info.get("places") or [])]
+    places = [n for n in dict.fromkeys(places) if n]
     if not cands or not places:
-        return None                      # no place names for this pincode: nothing reliable to compare with
+        return None                      # no office names for this pincode: nothing reliable to compare with
+    low = [x.lower() for x in places]
     for _, core in cands:
-        if any(core in h or (len(h) >= 4 and h in core) for h in haystack):
+        if any(core in h or (len(h) >= 4 and h in core) for h in low):
             return None
-    return cands[0][0], places[:3]
+    return cands[0][0], places[:4]

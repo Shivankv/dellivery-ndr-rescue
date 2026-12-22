@@ -703,7 +703,16 @@ async def test_real_india_post_answer_for_560050_catches_hsr_layout_but_not_bana
          "Region": "Bangalore HQ", "Block": "Bangalore South", "State": "Karnataka", "Country": "India", "Pincode": "560050"} for n in names]}]
     lk = PincodeLookup("https://x.test/pincode", client=httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=payload))))
     info = await lk.info("560050")
-    assert info["district"] == "Bangalore" and "Banashankari" in info["places"]
+    assert info["district"] == "Bangalore" and info["places"] == ["Ashoknagar", "Banashankari", "Dasarahalli", "State Bank Of Mysore Colony"]
+    assert "Bangalore South" not in info["places"]                      # the block covers many areas: never compared
     assert area_mismatch("Flat 302, House No. 18, Green Valley Apartments, 5th Main Road, HSR Layout", info)[0] == "HSR Layout"
     assert area_mismatch("1650/51, 16th Main Rd, 2nd Block, Phase 1, Banashankari 1st Stage, Banashankari", info) is None
     assert area_mismatch("Flat 5, Rose Villa, near Park", info) is None            # no locality named: nothing to compare
+
+
+async def test_the_block_or_district_never_makes_a_wrong_area_look_right():
+    from app.pincode import area_mismatch
+    info = {"state": "Karnataka", "district": "Bangalore", "blocks": ["Bangalore South"], "places": ["Banashankari", "Ashoknagar"]}
+    assert area_mismatch("Green Valley Apartments, HSR Layout", info)[0] == "HSR Layout"
+    info2 = {"district": "Bangalore South", "places": ["Banashankari"]}
+    assert area_mismatch("Bangalore South Extension, Plot 4", info2) is not None
