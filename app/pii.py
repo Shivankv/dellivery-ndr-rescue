@@ -59,12 +59,21 @@ class PIILogFilter(logging.Filter):
     """Last line of defence: scrub phone numbers, emails and pincodes from every log record."""
 
     def filter(self, record: logging.LogRecord) -> bool:
+        # Keep record.args a tuple of the same length: uvicorn's access formatter unpacks exactly five of them.
+        # So mask the string arguments one by one instead of flattening everything into record.msg.
         try:
-            msg = record.getMessage()
-        except Exception:  # pragma: no cover
-            return True
-        record.msg = mask_text(msg)
-        record.args = ()
+            if isinstance(record.args, tuple) and record.args:
+                skip = 0 if record.name == "uvicorn.access" else -1      # client "ip:port" is not customer data
+                record.args = tuple(
+                    mask_text(a) if isinstance(a, str) and i != skip else a for i, a in enumerate(record.args))
+            elif isinstance(record.args, dict) and record.args:
+                record.args = {k: (mask_text(v) if isinstance(v, str) else v) for k, v in record.args.items()}
+            if isinstance(record.msg, str):
+                record.msg = mask_text(record.msg) if not record.args else record.msg
+            else:
+                record.msg = mask_text(str(record.msg))
+        except Exception:  # pragma: no cover - logging must never break the app
+            pass
         return True
 
 
