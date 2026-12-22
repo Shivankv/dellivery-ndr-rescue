@@ -151,8 +151,9 @@ class Agent:
                 return turn
             if not new_info:
                 turn.replies = [render("ask_confirm", lang)]
-                if nlu.asks_about_landmark(p.text):
-                    turn.replies.insert(0, self._landmark_answer(st, lang))
+                ans = self._chatter_answer(p.text, st, ndr, lang)
+                if ans:
+                    turn.replies.insert(0, ans)
                 return turn
             st["pending"] = None  # the customer changed their mind: process as a fresh instruction
 
@@ -223,8 +224,9 @@ class Agent:
             if nlu.is_chatter(p.text):
                 # a question or "I told you already": never store it as part of the address, just ask for what is missing
                 turn = await self._address(p, st, ndr, lang, check_pincode, turn)
-                if nlu.asks_about_landmark(p.text):
-                    turn.replies = [self._landmark_answer(st, lang), *turn.replies]
+                ans = self._chatter_answer(p.text, st, ndr, lang)
+                if ans:
+                    turn.replies = [ans, *turn.replies]
                 return turn
             self._fragment(p, st)
             return await self._address(p, st, ndr, lang, check_pincode, turn)
@@ -345,6 +347,25 @@ class Agent:
         return turn
 
     # ---- address ------------------------------------------------------------------------------
+    _LABELS = {
+        "en": {"line1": "Address", "landmark": "Landmark", "city": "City", "pincode": "Pincode", "head": "Here is what I have noted so far"},
+        "hinglish": {"line1": "Address", "landmark": "Landmark", "city": "City", "pincode": "Pincode", "head": "Abhi tak mere paas yeh likha hai"},
+        "hi": {"line1": "पता", "landmark": "लैंडमार्क", "city": "शहर", "pincode": "पिनकोड", "head": "अभी तक मेरे पास यह दर्ज है"},
+        "ta": {"line1": "முகவரி", "landmark": "அடையாளக் குறிப்பு", "city": "நகரம்", "pincode": "பின்கோடு", "head": "இதுவரை நான் குறித்து வைத்தது"},
+    }
+
+    def _chatter_answer(self, text: str, st: dict, ndr: dict, lang: str) -> str | None:
+        """Answer "what landmark/pincode/address do you have?" from what THIS conversation saved (never the address on file)."""
+        if nlu.asks_about_landmark(text):
+            return self._landmark_answer(st, lang)
+        want = nlu.asks_readback(text)
+        if not want:
+            return None
+        a = st.get("addr") or {}
+        lb = self._LABELS.get(lang, self._LABELS["en"])
+        lines = [f"{lb[k]}: {a[k]}" for k in ("line1", "landmark", "city", "pincode") if k in want and a.get(k)]
+        return f"{lb['head']}:\n" + "\n".join(lines) if lines else None
+
     @staticmethod
     def _landmark_answer(st: dict, lang: str) -> str:
         """"What is the landmark?": read back the one we hold; only explain the word when we hold none."""

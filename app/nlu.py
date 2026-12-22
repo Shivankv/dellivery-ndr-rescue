@@ -544,3 +544,17 @@ def is_chatter(text: str) -> bool:
 
 def asks_about_landmark(text: str) -> bool:
     return bool(re.search(r"(?i)landmark|लैंडमार्क|அடையாளம்", text)) and is_chatter(text)
+
+
+def asks_readback(text: str) -> set:
+    """Which saved address fields a question is about ("what pincode do you have?") - empty if it is not such a question."""
+    if not is_chatter(text) or asks_about_landmark(text):
+        return set()
+    want = set()
+    if re.search(r"(?i)\bpin(?:\s*code)?\b|पिन|பின்", text):
+        want.add("pincode")
+    if re.search(r"(?i)\bcity\b|\btown\b|शहर|நகர", text):
+        want.add("city")
+    if re.search(r"(?i)\baddress\b|\bpata\b|पता|முகவரி|\bflat\b|\bhouse\b", text):
+        want |= {"line1", "landmark", "city", "pincode"}
+    return want

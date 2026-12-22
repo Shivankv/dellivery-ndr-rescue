@@ -286,3 +286,23 @@ async def test_what_is_the_landmark_reads_back_the_one_we_hold(env):
     out, w = await _addr_chat(env, ["Flat 302, Green Valley, 5th Main Road, 560050", "near Agara Lake", "I told you the landmark",
                                     "what is the landmark?"])
     assert sum("landmark I have noted is: Agara Lake" in x for x in out) == 2 and "well-known place" not in " ".join(out), out
+
+
+async def test_customer_can_ask_what_pincode_or_address_we_hold(env):
+    out, w = await _addr_chat(env, ["Flat 302, Green Valley, 5th Main Road, near Agara Lake, 560050",
+                                    "what pincode do you have?", "what address have you noted?"])
+    txt = "\n".join(out)
+    assert "Pincode: 560050" in txt and "Address: Flat 302, Green Valley, 5th Main Road" in txt and "Landmark: Agara Lake" in txt, out
+    assert w == [] and out[-1].count("YES") >= 1
+
+
+async def test_nothing_saved_yet_means_we_just_ask(env):
+    out, w = await _addr_chat(env, ["what address do you have?"])
+    assert w == [] and not any("Address:" in x for x in out), out
+
+
+async def test_readback_works_in_hindi(env):
+    cid, _ = await env.start(reason=AD, lang="hi")
+    await say(env, cid, "मकान नंबर 12, गांधी नगर, मंदिर के पास, 560050")
+    out = await say(env, cid, "मेरा पिनकोड क्या है?")
+    assert any("पिनकोड: 560050" in x for x in out), out
