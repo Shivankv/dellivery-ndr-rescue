@@ -64,3 +64,35 @@ def city_matches(city: str, info: dict) -> bool:
         return False
     names = [info.get("district") or ""] + list(info.get("places") or [])
     return any(c in n.lower() or n.lower() in c for n in names if n)
+
+
+_AREA_WORDS = r"layout|nagar|colony|extension|extn|stage|sector|phase|town|enclave|vihar|puram|halli|palya|pura|pet|peth|wadi"
+_NOT_AREA = re.compile(r"(?i)^(?:flat|house|door|plot|no\b|#|\d|near|nearby|opp|opposite|behind|beside|next|close)|\b(?:road|rd|main|cross|street|st|lane|gate|apartments?|residency|villa|tower|towers|building)\b")
+_NOISE = re.compile(r"(?i)\b(?:\d+(?:st|nd|rd|th)|i{1,3}|iv|v|" + _AREA_WORDS + r")\b|\d+")
+
+
+def area_candidates(line1: str) -> list[tuple[str, str]]:
+    """(shown name, core name) for each part of the address that looks like a locality: "HSR Layout" -> ("HSR Layout", "hsr")."""
+    out = []
+    for part in (line1 or "").split(","):
+        part = part.strip()
+        if not part or _NOT_AREA.search(part) or not re.search(rf"(?i)\b(?:{_AREA_WORDS})\b", part):
+            continue
+        core = re.sub(r"\s+", " ", _NOISE.sub(" ", part)).strip().lower()
+        if len(core) >= 3:
+            out.append((part, core))
+    return out
+
+
+def area_mismatch(line1: str, info: dict) -> tuple[str, list[str]] | None:
+    """(the locality the customer wrote, the places the pincode covers) when NONE of the address's localities fits the pincode."""
+    cands = area_candidates(line1)
+    places = [re.sub(r"(?i)\s*\b[SBH]\.?O\b.*$", "", n).strip() for n in (info.get("places") or [])]
+    places = [n for n in places if n]
+    haystack = [x.lower() for x in places + [info.get("district") or ""] if x]
+    if not cands or not places:
+        return None                      # no place names for this pincode: nothing reliable to compare with
+    for _, core in cands:
+        if any(core in h or (len(h) >= 4 and h in core) for h in haystack):
+            return None
+    return cands[0][0], places[:3]

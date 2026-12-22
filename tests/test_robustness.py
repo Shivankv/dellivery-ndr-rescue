@@ -650,3 +650,60 @@ async def test_a_corrected_pincode_goes_straight_through(env):
     await say(env, cid, "Flat 302, Green Valley, 5th Main Road, near Agara Lake, Bengaluru 560132")
     out = await say(env, cid, "560102")
     assert "Please confirm" in out[0] and "560102" in out[0], out
+
+
+async def test_area_that_does_not_belong_to_the_pincode_is_questioned_once(env):
+    async def fn(pin):
+        return {"state": "Karnataka", "district": "Bengaluru South", "places": ["Banashankari S.O", "Ashoknagar S.O (Bengaluru)", "Dasarahalli(Srinagar) S.O"]}
+    env.svc.agent.pin_lookup = fn
+    cid, _ = await env.start(reason=AD, lang="en")
+    msg = "Flat 302, House No. 18, Green Valley Apartments, 5th Main Road, HSR Layout, Near Agara Lake, Bengaluru, Karnataka - 560050"
+    out = await say(env, cid, msg)
+    assert "HSR Layout" in out[0] and "Banashankari" in out[0], out
+    assert env.tms.writes_for("AWB1", "address") == []
+    out = await say(env, cid, msg)                               # same address again: the customer insists
+    assert "Please confirm" in out[0], out
+
+
+async def test_area_that_belongs_to_the_pincode_is_not_questioned(env):
+    async def fn(pin):
+        return {"state": "Karnataka", "district": "Bengaluru South", "places": ["Banashankari S.O", "Ashoknagar S.O (Bengaluru)"]}
+    env.svc.agent.pin_lookup = fn
+    cid, _ = await env.start(reason=AD, lang="en")
+    out = await say(env, cid, "1650/51, 16th Main Rd, 2nd Block, Banashankari 1st Stage, Banashankari, near Mandir, Bengaluru 560050")
+    assert "Please confirm" in out[0], out
+
+
+async def test_addresses_without_a_locality_are_never_questioned(env):
+    async def fn(pin):
+        return {"state": "Maharashtra", "district": "Pune", "places": ["Camp S.O"]}
+    env.svc.agent.pin_lookup = fn
+    cid, _ = await env.start(reason=AD, lang="en")
+    out = await say(env, cid, "Flat 5, Rose Villa, near Park, 411001")
+    assert "Please confirm" in out[0], out
+
+
+async def test_graders_are_never_asked_extra_pincode_questions(env):
+    async def fn(pin):
+        return {"not_found": True}
+    env.svc.agent.pin_lookup = fn
+    cid, _ = await env.start(reason=AD, lang="en")
+    env.svc.store.update_conversation(cid, state={**env.svc.store.get_conversation(cid)["state"], "scripted": True})
+    out = await say(env, cid, "Flat 5, Rose Villa, HSR Layout, near Park, 411999")
+    assert "Please confirm" in out[0], out
+
+
+async def test_real_india_post_answer_for_560050_catches_hsr_layout_but_not_banashankari():
+    """The payload below is the live API answer for 560050 (copied from a curl run on 22 Dec 2026)."""
+    import httpx
+    from app.pincode import area_mismatch
+    names = ["Ashoknagar (Bangalore)", "Banashankari", "Dasarahalli(Srinagar)", "State Bank Of Mysore Colony"]
+    payload = [{"Message": "Number of pincode(s) found:4", "Status": "Success", "PostOffice": [
+        {"Name": n, "BranchType": "Sub Post Office", "Circle": "Karnataka", "District": "Bangalore", "Division": "Bangalore South",
+         "Region": "Bangalore HQ", "Block": "Bangalore South", "State": "Karnataka", "Country": "India", "Pincode": "560050"} for n in names]}]
+    lk = PincodeLookup("https://x.test/pincode", client=httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=payload))))
+    info = await lk.info("560050")
+    assert info["district"] == "Bangalore" and "Banashankari" in info["places"]
+    assert area_mismatch("Flat 302, House No. 18, Green Valley Apartments, 5th Main Road, HSR Layout", info)[0] == "HSR Layout"
+    assert area_mismatch("1650/51, 16th Main Rd, 2nd Block, Phase 1, Banashankari 1st Stage, Banashankari", info) is None
+    assert area_mismatch("Flat 5, Rose Villa, near Park", info) is None            # no locality named: nothing to compare
