@@ -23,7 +23,7 @@ TMS NDR feed ──poll (+webhook hint)──► Service ──► Agent (rules;
 ```bash
 pip install -r requirements.txt
 cp .env.example .env            # put your TMS key in TMS_API_KEY; LLM_API_KEY is optional
-python -m pytest                # 76 tests, offline
+python -m pytest                # 165 tests, offline
 python scripts/eval.py          # 300 sample conversations through the real agent (offline)
 
 # Try it with no network: in-memory fake TMS + the 2,000 sample NDRs
@@ -113,3 +113,9 @@ This project was built with Claude (Anthropic) as a coding assistant: it drafted
 statement and pilot pack. I ran the tests, the 300-sample eval and the live sandbox probes myself and reviewed the results.
 At runtime the agent is rules-based; the optional LLM fallback is off unless `LLM_PROVIDER` and `LLM_API_KEY` are set.
 Hindi and Tamil templates were AI-written and have not had a native-speaker review.
+
+
+## Behaviour notes (added after hardening)
+- **Reopen after confirmation:** if a customer changes their mind after "Done!" (new day/slot, new address, or prepaid to RTO), the conversation reopens, asks for a fresh YES and writes again under a new idempotency key (rev bump). RTO is final and never reopens.
+- **Tenant-scoped opt-out:** the local STOP block list is keyed by TMS API key plus phone hash, so one tenant's opt-outs never leak into another's.
+- **Robustness suite:** `tests/test_robustness.py` runs 76+ messy messages (typos, slang, Hinglish, Hindi, Tamil, Tanglish, wallets, landmarks, human-handoff, injection) through the agent.

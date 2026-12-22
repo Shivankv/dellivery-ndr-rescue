@@ -247,6 +247,13 @@ class Agent:
                 turn.replies = [render("confirm_rto", lang)]
             return turn
 
+        if nlu.HUMAN_REQUEST.search(p.text) and not (p.has_when or p.has_address or p.yes):
+            turn.replies = [render("handoff", lang)]
+            turn.status, turn.needs_ops = "handoff", True
+            st["stage"] = "handoff"
+            turn.events.append(("handoff", {"why": "customer_asked_for_human"}))
+            return turn
+
         # g. off-topic or unclear: steer back; after repeated failures hand to the desk
         st["unclear"] = st.get("unclear", 0) + 1
         if st["unclear"] >= MAX_UNCLEAR:

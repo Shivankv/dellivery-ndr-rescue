@@ -70,6 +70,11 @@ OPT_OUT_LOOSE = re.compile(
     r"मैसेज (मत|न) (भेजो|करो|भेजें)|संदेश (मत|न) भेज|(मैसेज|संदेश|मैसेज).{0,12}बंद|बंद करो|मत भेजो|mat bhejo|nahi bhejna|நிறுத்து|செய்தி அனுப்ப ?வேண்டாம்|மெசேஜ் அனுப்ப ?வேண்டாம்)"
 )
 
+HUMAN_REQUEST = re.compile(
+    r"(?i)(speak|talk|connect|transfer)\w*\s+(to|with)\s+(a\s+|an\s+|the\s+)?(human|person|agent|executive|manager|someone|representative|support)|"
+    r"\b(human|real person|customer care|customer support|call me|call back|phone me|give me a call)\b|"
+    r"insaan se|kisi se baat|call kar(o|na|iye)|मुझे कॉल|इंसान से|किसी से बात|कॉल करो|கால் பண்ணுங்க|அழைக்கவும்|மனிதரிடம்")
+
 ABUSE = re.compile(
     "|".join([
         r"idiot", r"useless", r"stupid", r"worst (company|service)", r"go to hell", r"shut up", r"fuck", r"bastard",
@@ -105,7 +110,8 @@ RTO = re.compile(
 PREPAID = re.compile(
     "|".join([
         r"\bupi\b", r"pay(ing)? online", r"online pay", r"pay now", r"payment link", r"pay (karta|kar sakta|kar dunga|kar dunga)",
-        r"pay kar", r"online (payment|bhugtan)", r"prepaid", r"link bhej", r"net ?banking", r"\bcard\b",
+        r"pay kar", r"pay (?:via|by|through|using|with)", r"g ?pay", r"google ?pay", r"phone ?pe", r"paytm", r"\bbhim\b",
+        r"digital(?:ly)? pay", r"wallet", r"online (payment|bhugtan)", r"prepaid", r"link bhej", r"net ?banking", r"\bcard\b",
         r"ऑनलाइन", r"भुगतान", r"पेमेंट", r"यूपीआई", r"ஆன்லைன்", r"யுபிஐ", r"செலுத்த", r"பேமெண்ட்",
     ]),
     re.I,
@@ -116,6 +122,9 @@ YES = re.compile(
         "yes", "yeah", "yep", "yup", "ok", "okay", "correct", "confirm", "confirmed", "sure", "right", "haan",
         "han", "haa", "ha", "haanji", "sahi", "theek", "thik", "done", "proceed", "हाँ", "हां", "सही", "ठीक",
         "जी", "ஆம்", "ஆமாம்", "சரி",
+        "sounds good", "sound good", "go ahead", "fine", "alright", "all right", "perfect", "great", "cool", "book it",
+        "kk", "pakka", "pakka hai", "bilkul", "ji", "jee", "ji haan", "aama", "aamam", "sari", "seri", "ok sir", "okk",
+        "बिल्कुल", "पक्का", "ठीक है", "ஓகே", "சரிங்க", "👍", "👌", "✅", "🙏",
     )]),
     re.I,
 )
@@ -133,14 +142,19 @@ DAY_AFTER = re.compile(
     "|".join([r"day after tomorrow", r"day after tmrw", r"overmorrow", _w("parso"), _w("parson"), _w("parsu"),
               r"परसों", r"परसो", r"நாளை மறுநாள்", r"நாளைக்கு மறுநாள்", r"நாளை மறு நாள்"]), re.I)
 TOMORROW = re.compile(
-    "|".join([r"tomorrow", r"tomorow", r"tommorow", r"tmrw", r"tmr\b", _w("kal"), _w("कल"), r"நாளை", r"நாளைக்கு"]), re.I)
+    "|".join([r"tomorrow", r"tomorow", r"tommorow", r"tomorrw", r"2morrow", r"2moro", r"2mrw", r"\btmw\b", r"\btomo\b",
+              r"\btmrw", r"tmr\b", _w("naalai"), _w("nalai"), _w("naalaiku"), _w("naalaikku"), _w("kal"), _w("कल"), r"நாளை", r"நாளைக்கு"]), re.I)
 TODAY = re.compile(
-    "|".join([r"\btoday\b", r"\btonight\b", _w("aaj"), _w("आज"), r"இன்று", r"இன்னைக்கு"]), re.I)
+    "|".join([r"\btoday\b", r"\btonight\b", r"this (?:morning|afternoon|evening)", _w("aaj"), _w("आज"), _w("indru"),
+              _w("inniki"), _w("innaiku"), r"இன்று", r"இன்னைக்கு"]), re.I)
 
 SLOTS = {
-    "morning": re.compile("|".join([r"morning", _w("subah"), _w("subha"), _w("savere"), r"सुबह", r"सवेरे", r"காலை"]), re.I),
-    "afternoon": re.compile("|".join([r"afternoon", _w("dopahar"), _w("dophar"), _w("dupahar"), r"दोपहर", r"மதியம்", r"மத்தியானம்"]), re.I),
-    "evening": re.compile("|".join([r"evening", r"tonight", _w("shaam"), _w("sham"), _w("saanjh"), r"शाम", r"மாலை"]), re.I),
+    "morning": re.compile("|".join([r"morning", r"before lunch", _w("subah"), _w("subha"), _w("savere"), _w("kaalai"),
+                                    _w("kalai"), _w("kaalayil"), r"सुबह", r"सवेरे", r"காலை"]), re.I),
+    "afternoon": re.compile("|".join([r"afternoon", r"after lunch", r"lunch ?time", r"\bnoon\b", _w("dopahar"), _w("dophar"),
+                                      _w("dupahar"), _w("mathiyam"), _w("madhiyam"), r"दोपहर", r"மதியம்", r"மத்தியானம்"]), re.I),
+    "evening": re.compile("|".join([r"evening", r"tonight", r"after dinner", r"after work", _w("shaam"), _w("sham"), _w("saanjh"),
+                                    _w("maalai"), _w("malai"), r"शाम", r"மாலை"]), re.I),
 }
 DELIVERY_VERB = re.compile(
     r"(?i)(deliver|come|send|bring|reach|attempt|try|bhej|\baa\b|\baao\b|\bjao\b|aana|dena|भेज|आ\s?(जा|इए|ओ)|आइए|डिलीवर|வாருங்கள்|வாங்க|அனுப்ப|டெலிவரி)"
@@ -153,7 +167,8 @@ WEEKDAYS = {
     "guruwar": 3, "brihaspativar": 3, "friday": 4, "fri": 4, "shukravar": 4, "shukrawar": 4, "saturday": 5,
     "sat": 5, "shanivar": 5, "shaniwar": 5, "sunday": 6, "sun": 6, "ravivar": 6, "raviwar": 6, "itwar": 6,
     "रविवार": 6, "सोमवार": 0, "मंगलवार": 1, "बुधवार": 2, "गुरुवार": 3, "शुक्रवार": 4, "शनिवार": 5,
-    "ஞாயிறு": 6, "ஞாயிற்றுக்கிழமை": 6, "திங்கள்": 0, "செவ்வாய்": 1, "புதன்": 2, "வியாழன்": 3, "வெள்ளி": 4, "சனி": 5,
+    "ஞாயிறு": 6, "ஞாயிற்றுக்கிழமை": 6, "திங்கட்கிழமை": 0, "செவ்வாய்க்கிழமை": 1, "புதன்கிழமை": 2, "வியாழக்கிழமை": 3,
+    "வெள்ளிக்கிழமை": 4, "சனிக்கிழமை": 5, "திங்கள்": 0, "செவ்வாய்": 1, "புதன்": 2, "வியாழன்": 3, "வெள்ளி": 4, "சனி": 5,
 }
 DAYS_AHEAD = re.compile(r"(?:in\s+)?(\d)\s*(?:days?|din)(?:\s*(?:baad|later|mein|me))?|(\d)\s*(?:दिन|நாட்கள்)", re.I)
 
@@ -163,6 +178,7 @@ ADDRESS_WORDS = re.compile(
     re.I,
 )
 LANDMARK_PATTERNS = [
+    re.compile(r"(?i)^((?:behind|next to|beside|adjacent to|close to|in front of|across from|back ?side of|above|below)\s+.+)$"),
     re.compile(r"(?i)^(?:near|nearby|opp(?:osite)?\.?|landmark)\s*[:\-]?\s*(.+)$"),
     re.compile(rf"(?i)^(.+?)\s+(?:ke paas|ke pass|ke nazdeek|ke samne|ke saamne|के पास|के नज़दीक|के नजदीक|के सामने)$"),
     re.compile(rf"^(.+?)\s+(?:அருகில்|பக்கத்தில்|அருகே)$"),
@@ -322,7 +338,9 @@ def parse_address(text: str) -> tuple[str | None, str | None, str | None]:
         started = True
         body_parts.append(s.strip())
     body = ". ".join(body_parts) if body_parts else ""
+    body = re.sub(r"(?i)^.*?\b(?:my |the |new )?address\s+(?:has\s+)?(?:changed\s+to|is|:)\s*[:\-]?\s*(?=\S*\d|\w+\s+\w)", "", body, count=1) if re.search(r"(?i)\baddress\s+(?:has\s+)?(?:changed\s+to|is)\b", body) else body
     body = re.sub(r"(?i)^(?:it is|it's|its|my address is|address is|the address is|new address is|full address)\s*[:\-]?\s+", "", body)
+    body = re.sub(r"(?i)\s+landmark\s*[:\-]?\s+", ", landmark ", body)
     if not body:
         return None, None, None
     parts = [p.strip() for p in re.split(r"[,;]", body) if p.strip()]

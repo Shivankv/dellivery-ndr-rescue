@@ -72,3 +72,9 @@ and only then returns the agent's reply, so the evaluation hook returns after th
 | Customer silent | One reminder after `REMINDER_AFTER_MIN`, then hand-off to ops after `HANDOFF_AFTER_MIN` |
 | Human takeover | The bot is silenced for that conversation until released |
 | Unclear messages | Steered back twice, then handed to the ops desk |
+
+
+## Late design decisions
+- **Resolved is not terminal for re-attempt/address/prepaid:** a customer who changes their mind gets a fresh confirm-then-write cycle. The idempotency key includes a `rev` counter so the second write is distinct, while a retried identical write still dedupes.
+- **Opt-out scope:** per TMS tenant (sha256(api_key)[:10] + phone hash), so shared test phone numbers across graders never silence each other.
+- **Explicit human request** ("speak to a human", "call me") hands off to the ops desk immediately instead of waiting for three unclear messages.
