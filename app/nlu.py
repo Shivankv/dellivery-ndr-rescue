@@ -212,6 +212,13 @@ CONFUSED = re.compile(
     r"समझ\s*(?:में)?\s*नहीं|समझा नहीं|समझी नहीं|कुछ समझ|புரியவில்லை|புரியல|புரியலை|என்ன அர்த்தம்")
 
 
+_CHANGE = r"(?:chang\w*|badal\w*|badlo|update\w*|correct\w*|edit\w*|modif\w*|reschedul\w*|shift\w*|बदल\w*|बदलना|மாற்ற\w*|மாத்த\w*)"
+_PLACE = r"(?:address|add?ress|jagah|jagha|location|place|pata|पता|जगह|लोकेशन|முகவரி|இடம்|ஊர்)"
+_TIME = r"(?:time|date|slot|day|din|samay|tarikh|taareekh|दिन|समय|तारीख|तारीख़|தேதி|நேரம்|நாள்)"
+WANTS_ADDRESS_CHANGE = re.compile(rf"(?i)(?:{_CHANGE}\W+(?:\w+\W+){{0,3}}{_PLACE}|{_PLACE}\W+(?:\w+\W+){{0,3}}{_CHANGE})")
+WANTS_TIME_CHANGE = re.compile(rf"(?i)(?:{_CHANGE}\W+(?:\w+\W+){{0,3}}{_TIME}|{_TIME}\W+(?:\w+\W+){{0,3}}{_CHANGE})")
+
+
 @dataclass
 class Parsed:
     text: str
@@ -235,6 +242,8 @@ class Parsed:
     addr_cities: tuple = ()             # known cities mentioned anywhere in the message
     addr_extra: bool = False            # an address field we note but do not store ("State: Tamil Nadu")
     confused: bool = False
+    wants_address_change: bool = False
+    wants_time_change: bool = False
     has_address_words: bool = False
     bare_number: str | None = None
     words: int = 0
@@ -389,6 +398,24 @@ REQUEST_LIKE = re.compile(
 )
 
 
+_LM_FILLER = {"accha", "acha", "achha", "ok", "okay", "haan", "han", "ji", "toh", "to", "so", "well", "hmm", "oh", "arre", "are", "dekhiye",
+              "dekho", "actually", "basically", "wo", "woh", "vo", "matlab", "yaar", "sir", "madam", "the", "its", "it's", "it", "is", "at",
+              "ya", "yes", "sahi", "theek", "thik", "bas", "bhai", "bhaiya", "ha"}
+
+
+def clean_landmark(text: str) -> str:
+    """Trim trailing verbs and leading filler words ("Accha, Shri Mandir ke paas aata hain" -> "Shri Mandir")."""
+    t = _LM_SUFFIX_TAMIL.sub("", LANDMARK_SUFFIX.sub("", text.strip(" .,")))
+    while True:
+        m = re.match(r"^([^\W\d_]+)[\s,;:\-]+(.+)$", t, re.S)
+        if m and m.group(1).lower() in _LM_FILLER:
+            t = m.group(2)
+        else:
+            break
+    t = re.sub(r"(?i)\s+(?:ji|sir|madam)$", "", t)
+    return t.strip(" .,")
+
+
 def find_cities(text: str) -> tuple:
     seen: list[str] = []
     for m in _CITY_RX.finditer(text):
@@ -458,7 +485,7 @@ def parse_address_ex(text: str) -> dict:
             elif key.startswith(("state", "district")):
                 res["extra"], current = True, None
             elif key == "landmark":
-                res["landmark"], current = _LM_SUFFIX_TAMIL.sub("", LANDMARK_SUFFIX.sub("", val)).strip(" ."), None
+                res["landmark"], current = clean_landmark(val), None
             elif key.startswith(("pin", "zip")):
                 d = re.sub(r"\D", "", val)
                 res["pincode"], current = (d or None), None
@@ -482,7 +509,7 @@ def parse_address_ex(text: str) -> dict:
                 if tail:
                     res["pincode"] = tail.group(1)
                     lmk = lmk[: tail.start()].strip(" ,.")
-                res["landmark"] = _LM_SUFFIX_TAMIL.sub("", LANDMARK_SUFFIX.sub("", lmk)).strip(" .")
+                res["landmark"] = clean_landmark(lmk)
                 matched, current = True, None
                 break
         if matched:
@@ -522,6 +549,8 @@ def parse(text: str, today: date | None = None) -> Parsed:
     t = (text or "").strip()
     p = Parsed(text=t)
     p.confused = bool(CONFUSED.search(t))
+    p.wants_address_change = bool(WANTS_ADDRESS_CHANGE.search(t))
+    p.wants_time_change = bool(WANTS_TIME_CHANGE.search(t)) and not p.wants_address_change
     p.words = len(t.split())
     p.lang = detect_language(t)
     p.opt_out = bool(STOP_STRICT.match(t) and not re.match(r"(?i)^\W*(रद्द|ரத்து)\W*$", t)) or bool(OPT_OUT_LOOSE.search(t))

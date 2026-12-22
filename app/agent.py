@@ -115,9 +115,10 @@ class Agent:
             return turn
         if stage == "resolved":
             last = conv.get("outcome")
-            changes = (last in ("reattempt_scheduled", "address_updated") and (p.has_when or p.rto or p.has_address)) or \
-                      (last == "switched_prepaid" and p.rto)
-            if changes and not (p.yes and not p.has_when):
+            wants = p.wants_address_change or p.wants_time_change
+            changes = (last in ("reattempt_scheduled", "address_updated") and (p.has_when or p.rto or p.has_address or wants)) or \
+                      (last == "switched_prepaid" and (p.rto or wants))
+            if changes and not (p.yes and not p.has_when and not wants):
                 # the customer changed their mind after we had written to the TMS: reopen and run the normal flow
                 # (confirm first, then write again with a new idempotency revision)
                 st["stage"], st["pending"], st["acked"] = "open", None, False
@@ -126,7 +127,7 @@ class Agent:
                 turn.status = "open"
                 turn.events.append(("reopened", {"after": last}))
             else:
-                if not st.get("acked") and (p.yes or p.no or p.words <= 6):
+                if p.words > 2 or "?" in p.text:        # a bare "ok" / "thanks" needs no reply; anything else does
                     st["acked"] = True
                     turn.replies = [render("already_done", lang)]
                 turn.events.append(("message_after_resolution", {}))
@@ -230,9 +231,23 @@ class Agent:
             turn.events.append(("intent", {"intent": "prepaid"}))
             return turn
 
+        # b2. "I wanted to change the address / the delivery time" - ask for the new details
+        if p.wants_address_change and cfg.allows("address") and not p.has_address:
+            st["addr"] = {"line1": None, "landmark": None, "pincode": None, "house": None, "street": None, "city": None}
+            st["pending"], st["stage"], st["prompt"] = None, "await_address", "ask_address"
+            turn.replies = [render("ask_address", lang, missing=missing_text(lang, ["line1", "landmark", "pincode"]))]
+            turn.events.append(("intent", {"intent": "address_change_requested"}))
+            return turn
+        if p.wants_time_change and cfg.allows("reattempt") and not p.has_when:
+            st["day_offset"], st["slot"], st["pending"] = None, None, None
+            st["stage"], st["prompt"] = "await_day", "ask_day"
+            turn.replies = [render("ask_day", lang)]
+            turn.events.append(("intent", {"intent": "time_change_requested"}))
+            return turn
+
         # c0. a fragment while we are collecting an address ("near City Mall", "Flat 12, Lotus Street")
         if st["stage"] == "await_address" and cfg.allows("address") and not (
-            p.has_address or p.bare_number or p.has_when or p.yes or p.no or p.discount
+            p.has_address or p.bare_number or p.has_when or (p.yes and p.words <= 3) or p.no or p.discount
         ):
             if nlu.is_chatter(p.text):
                 # a question or "I told you already": never store it as part of the address, just ask for what is missing
@@ -396,7 +411,7 @@ class Agent:
                 for rx in nlu.LANDMARK_PATTERNS:
                     m = rx.match(sent)
                     if m:
-                        p.addr_landmark = nlu._LM_SUFFIX_TAMIL.sub("", nlu.LANDMARK_SUFFIX.sub("", m.group(1).strip(" ."))).strip(" .")
+                        p.addr_landmark = nlu.clean_landmark(m.group(1))
                         return
             text = next((x for x in reversed(sentences) if not nlu.is_chatter(x)), sentences[-1])
         if text.lower() in nlu._CITY_EXACT:
@@ -405,13 +420,13 @@ class Agent:
         for rx in nlu.LANDMARK_PATTERNS:
             m = rx.match(text)
             if m:
-                p.addr_landmark = nlu._LM_SUFFIX_TAMIL.sub("", nlu.LANDMARK_SUFFIX.sub("", m.group(1).strip(" .")))
+                p.addr_landmark = nlu.clean_landmark(m.group(1))
                 return
         has_house = bool(a.get("line1") and re.search(r"\d", a["line1"]))
         if re.search(r"\d", text) and not has_house:
             p.addr_line1 = f"{text}, {a['line1']}" if a.get("line1") else text
         elif not a.get("landmark") and has_house:
-            p.addr_landmark = text
+            p.addr_landmark = nlu.clean_landmark(text) or text
         elif not a.get("line1"):
             p.addr_line1 = text
         else:

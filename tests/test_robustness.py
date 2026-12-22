@@ -380,3 +380,51 @@ async def test_only_the_landmark_sentence_is_saved(env):
 async def test_landmark_phrase_followed_by_a_few_words(env):
     out, w = await _addr_chat(env, ["Flat 5, Rose Villa, 411021", "Hanuman Mandir ke paas hai mera ghar", "YES"])
     assert w and w[-1]["landmark"] == "Hanuman Mandir", w
+
+
+# ---- found in the fifth live session ---------------------------------------------------------------------------------
+@pytest.mark.parametrize("said", ["Accha, Shri Brahmachaitanya Madir ke paas aata hain", "Haan toh, Shri Brahmachaitanya Madir ke paas hai",
+                                  "Ji Shri Brahmachaitanya Madir ke paas"])
+async def test_filler_words_are_not_part_of_the_landmark(env, said):
+    out, w = await _addr_chat(env, ["1650/51, 16th Main Rd, Banashankari, Karnataka 560050", said, "YES"])
+    assert w and w[-1]["landmark"] == "Shri Brahmachaitanya Madir", w
+
+
+@pytest.mark.parametrize("msg", ["Actually delivery ka jagah change karna tha", "Nahin main delivery address change karna tha ji",
+                                 "I want to change the address", "पता बदलना है"])
+async def test_customer_can_ask_to_change_the_address_after_it_was_confirmed(env, msg):
+    out, w = await _addr_chat(env, ["Flat 5, Rose Villa, near Park, 411021", "YES"])
+    assert len(w) == 1
+    out = await say(env, env.last_cid if hasattr(env, "last_cid") else (await _only_conv(env)), msg)
+    assert out and any(k in " ".join(out).lower() for k in ("landmark", "pincode", "लैंडमार्क", "पिनकोड")), out
+
+
+async def _only_conv(env):
+    return env.svc.store.list_conversations()[0]["id"]
+
+
+async def test_changed_address_after_confirmation_is_written_again(env):
+    out, w = await _addr_chat(env, ["Flat 5, Rose Villa, near Park, 411021", "YES"])
+    cid = await _only_conv(env)
+    await say(env, cid, "Actually address change karna tha")
+    await say(env, cid, "Flat 9, Lotus Street, near City Mall, 411045")
+    await say(env, cid, "YES")
+    a = env.tms.writes_for("AWB1", "address")
+    assert len(a) == 2 and a[-1]["pincode"] == "411045" and a[-1]["line1"] == "Flat 9, Lotus Street", a
+
+
+async def test_wanting_a_different_delivery_day_after_confirmation_asks_which_day(env):
+    cid, _ = await env.start(reason=NR, lang="en")
+    await say(env, cid, "tomorrow morning"); await say(env, cid, "yes")
+    out = await say(env, cid, "I want to change the delivery date")
+    assert any("day" in x.lower() for x in out), out
+    await say(env, cid, "Wednesday evening"); await say(env, cid, "yes")
+    r = env.tms.writes_for("AWB1", "reattempt")
+    assert len(r) == 2 and (r[-1]["date"], r[-1]["slot"]) == (DAT, "evening"), r
+
+
+async def test_messages_after_completion_are_answered_but_thanks_is_not(env):
+    out, w = await _addr_chat(env, ["Flat 5, Rose Villa, near Park, 411021", "YES"])
+    cid = await _only_conv(env)
+    assert await say(env, cid, "ok thanks") == []
+    assert await say(env, cid, "Hallo? koi hai yahan")

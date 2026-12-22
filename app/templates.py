@@ -216,10 +216,10 @@ T: dict[str, dict[str, str]] = {
         "ta": "வணக்கம் {name}, உங்கள் {brand} ஆர்டர் டெலிவரி பற்றிய நினைவூட்டல். நாள் மற்றும் நேரம் (காலை/மதியம்/மாலை) சொல்லுங்கள், அல்லது நிறுத்த STOP என்று அனுப்புங்கள்.",
     },
     "already_done": {
-        "en": "Your request is already done. For anything else, our support team can help.",
-        "hi": "आपका अनुरोध पहले ही पूरा हो चुका है। और मदद चाहिए तो हमारी सपोर्ट टीम से संपर्क करें।",
-        "hinglish": "Aapka request pehle hi ho chuka hai. Aur madad chahiye toh hamari support team se sampark karein.",
-        "ta": "உங்கள் கோரிக்கை ஏற்கனவே முடிந்துவிட்டது. மேலும் உதவிக்கு எங்கள் சப்போர்ட் குழுவைத் தொடர்பு கொள்ளுங்கள்.",
+        "en": "Your request is already done. If you want to change the address or the delivery day, just tell me. For anything else, our support team can help.",
+        "hi": "आपका अनुरोध पहले ही पूरा हो चुका है। पता या डिलीवरी का दिन बदलना हो तो मुझे बताइए। और मदद के लिए हमारी सपोर्ट टीम से संपर्क करें।",
+        "hinglish": "Aapka request pehle hi ho chuka hai. Address ya delivery ka din badalna ho toh mujhe bataiye. Aur madad ke liye hamari support team se sampark karein.",
+        "ta": "உங்கள் கோரிக்கை ஏற்கனவே முடிந்துவிட்டது. முகவரி அல்லது டெலிவரி நாளை மாற்ற வேண்டுமெனில் என்னிடம் சொல்லுங்கள். மற்றவற்றுக்கு எங்கள் சப்போர்ட் குழுவைத் தொடர்பு கொள்ளுங்கள்.",
     },
     "write_failed": {
         "en": "Sorry, we couldn't update this just now. Our support team will confirm it with you shortly.",
