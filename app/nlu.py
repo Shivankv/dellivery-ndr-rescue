@@ -182,7 +182,8 @@ ADDRESS_WORDS = re.compile(
 LANDMARK_PATTERNS = [
     re.compile(r"(?i)^((?:behind|next to|beside|adjacent to|close to|in front of|across from|back ?side of|above|below)\s+.+)$"),
     re.compile(r"(?i)^(?:near|nearby|opp(?:osite)?\.?|landmark)\s*[:\-]?\s*(.+)$"),
-    re.compile(rf"(?i)^(.+?)\s+(?:ke paas|ke pass|ke nazdeek|ke samne|ke saamne|के पास|के नज़दीक|के नजदीक|के सामने)$"),
+    re.compile(rf"(?i)^(.+?)\s+(?:ke paas|ke pass|ke nazdeek|ke samne|ke saamne|के पास|के नज़दीक|के नजदीक|के सामने)"
+               rf"(?:\s+(?:aata|aati|aate|ata|ati|hai|hain|hein|he|h|hi|hoon|hu|wala|wali|tha|thi|hota|hoti|है|हैं|आता|आती))*\s*$"),
     re.compile(rf"^(.+?)\s+(?:அருகில்|பக்கத்தில்|அருகே)$"),
     re.compile(rf"^(?:लैंडमार्क|लैंडमार्क:|அடையாளம்)\s*[:\-]?\s*(.+)$"),
     re.compile(r"(?i)^landmark (.+)$"),
@@ -359,7 +360,8 @@ FIELD = re.compile(
     r"pin\s*code|pincode|pin|zip)\s*[:：=]\s*(.*)$"
 )
 _HOUSE_KEYS = ("house", "flat", "door", "plot", "building", "apartment")
-LANDMARK_SUFFIX = re.compile(r"(?i)\s+(?:அருகில்|அருகே|பக்கத்தில்|ke paas|ke pass|ke nazdeek|के पास|के नज़दीक|के नजदीक)\s*$")
+LANDMARK_SUFFIX = re.compile(r"(?i)\s+(?:aata|aati|aate|ata|ati|hai|hain|hein|he|h|hi|hoon|hu)\s*$")
+_LM_SUFFIX_TAMIL = re.compile(r"(?i)\s+(?:அருகில்|அருகே|பக்கத்தில்|ke paas|ke pass|ke nazdeek|के पास|के नज़दीक|के नजदीक)\s*$")
 REQUEST_LIKE = re.compile(
     r"(?i)(please|kindly|thanks|thank you|update|confirm|correct (?:it|the)|kripya|krupya|dhanyavad|shukriya|कृपया|धन्यवाद|"
     r"தயவுசெய்து|நன்றி|உறுதிப்படுத்த|சரிசெய்ய|புதுப்பி|சரியான|அல்ல|இல்லை|is wrong|not |galat|nahi|नहीं|गलत|it is|it's)"
@@ -433,7 +435,7 @@ def parse_address_ex(text: str) -> dict:
             elif key.startswith(("state", "district")):
                 res["extra"], current = True, None
             elif key == "landmark":
-                res["landmark"], current = LANDMARK_SUFFIX.sub("", val).strip(" ."), None
+                res["landmark"], current = _LM_SUFFIX_TAMIL.sub("", LANDMARK_SUFFIX.sub("", val)).strip(" ."), None
             elif key.startswith(("pin", "zip")):
                 d = re.sub(r"\D", "", val)
                 res["pincode"], current = (d or None), None
@@ -457,7 +459,7 @@ def parse_address_ex(text: str) -> dict:
                 if tail:
                     res["pincode"] = tail.group(1)
                     lmk = lmk[: tail.start()].strip(" ,.")
-                res["landmark"] = LANDMARK_SUFFIX.sub("", lmk).strip(" .")
+                res["landmark"] = _LM_SUFFIX_TAMIL.sub("", LANDMARK_SUFFIX.sub("", lmk)).strip(" .")
                 matched, current = True, None
                 break
         if matched:
@@ -528,3 +530,17 @@ def parse(text: str, today: date | None = None) -> Parsed:
         p.addr_cities = find_cities(t) if p.has_address else ()
     # a message that is a single comma-free sentence about time is never an address
     return p
+
+
+_CHATTER = re.compile(
+    r"(?i)\?|\b(?:i|we)\s+(?:already\s+)?(?:told|said|gave|sent|mentioned|wrote)\b|\balready\b|\btold you\b|\bmentioned\b|"
+    r"^\s*(?:what|why|how|where|which|who|kya|kyun|kyu|kaun|kaise|kahan|kidhar)\b|बताया|कहा|क्या|क्यों|कौन|சொன்னேன்|என்ன|ஏன்")
+
+
+def is_chatter(text: str) -> bool:
+    """A question or a complaint ("I told you the landmark") - never a piece of an address."""
+    return bool(_CHATTER.search(text))
+
+
+def asks_about_landmark(text: str) -> bool:
+    return bool(re.search(r"(?i)landmark|लैंडमार्क|அடையாளம்", text)) and is_chatter(text)

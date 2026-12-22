@@ -259,3 +259,30 @@ async def test_pincode_lookup_parses_the_india_post_shape_and_fails_open():
     assert info["state"] == "Tamil Nadu" and info["district"] == "Coimbatore" and city_matches("coimbatore", info)
     assert await lk.info("111111") is None and await lk.info("123456") is None and await lk.info("12ab") is None
     assert not city_matches("Mumbai", info)
+
+
+# ---- found in a live session ---------------------------------------------------------------------------------------
+async def test_landmark_with_trailing_verb_is_a_landmark(env):
+    out, w = await _addr_chat(env, ["No, Flat no. 178, Saket apartments, BSK 1st stage, Shri Brahmachaitanya Mandir ke paas aata hain, 560050",
+                                    "YES"])
+    assert w and w[-1]["landmark"] == "Shri Brahmachaitanya Mandir", w
+    assert "paas" not in w[-1]["line1"] and "aata" not in w[-1]["line1"], w
+
+
+async def test_a_complaint_is_never_stored_as_the_landmark(env):
+    out, w = await _addr_chat(env, ["Flat 302, Green Valley, 5th Main Road, 560050", "I told you the landmark", "what is the landmark?",
+                                    "near Agara Lake", "YES"])
+    assert w and w[-1]["landmark"] == "Agara Lake", w
+    assert not any("told you" in x for x in out if "confirm" in x.lower()), out
+    assert any("well-known place" in x for x in out), out          # the question got an explanation
+
+
+async def test_question_while_confirming_gets_an_explanation_and_the_confirm_prompt(env):
+    out, w = await _addr_chat(env, ["Flat 302, Green Valley, near Agara Lake, 560050", "what is the landmark?"])
+    assert any("landmark I have noted is: Agara Lake" in x for x in out) and out[-1].count("YES") >= 1 and w == [], out
+
+
+async def test_what_is_the_landmark_reads_back_the_one_we_hold(env):
+    out, w = await _addr_chat(env, ["Flat 302, Green Valley, 5th Main Road, 560050", "near Agara Lake", "I told you the landmark",
+                                    "what is the landmark?"])
+    assert sum("landmark I have noted is: Agara Lake" in x for x in out) == 2 and "well-known place" not in " ".join(out), out

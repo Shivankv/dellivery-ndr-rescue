@@ -95,6 +95,18 @@ T: dict[str, dict[str, str]] = {
         "hinglish": "Ho gaya! Aapka order {date} ko {slot} mein dobara deliver kiya jayega. Kripya phone on rakhein.",
         "ta": "முடிந்தது! உங்கள் ஆர்டர் {date} அன்று {slot} மீண்டும் டெலிவரி செய்யப்படும். தயவுசெய்து போனை ஆன் வைத்திருங்கள்.",
     },
+    "landmark_noted": {
+        "en": "The landmark I have noted is: {landmark}.",
+        "hi": "मेरे पास लैंडमार्क यह दर्ज है: {landmark}।",
+        "hinglish": "Mere paas landmark yeh likha hai: {landmark}.",
+        "ta": "நான் குறித்து வைத்துள்ள அடையாளக் குறிப்பு: {landmark}.",
+    },
+    "explain_landmark": {
+        "en": "A landmark is a well-known place near your home, such as a temple, mall, school, bank or ATM. For example: near City Mall.",
+        "hi": "लैंडमार्क आपके घर के पास की कोई जानी-पहचानी जगह होती है, जैसे मंदिर, मॉल, स्कूल, बैंक या एटीएम। उदाहरण: सिटी मॉल के पास।",
+        "hinglish": "Landmark aapke ghar ke paas koi jaani-pehchani jagah hoti hai, jaise mandir, mall, school, bank ya ATM. Udaharan: City Mall ke paas.",
+        "ta": "அடையாளக் குறிப்பு என்பது உங்கள் வீட்டுக்கு அருகில் உள்ள பிரபலமான இடம், எ.கா. கோவில், மால், பள்ளி, வங்கி அல்லது ஏடிஎம். உதாரணம்: சிட்டி மால் அருகில்.",
+    },
     "ask_address": {
         "en": "Thanks. I still need {missing}. Please send it.",
         "hi": "धन्यवाद। मुझे अभी {missing} चाहिए। कृपया भेजें।",

@@ -151,6 +151,8 @@ class Agent:
                 return turn
             if not new_info:
                 turn.replies = [render("ask_confirm", lang)]
+                if nlu.asks_about_landmark(p.text):
+                    turn.replies.insert(0, self._landmark_answer(st, lang))
                 return turn
             st["pending"] = None  # the customer changed their mind: process as a fresh instruction
 
@@ -218,6 +220,12 @@ class Agent:
         if st["stage"] == "await_address" and cfg.allows("address") and not (
             p.has_address or p.bare_number or p.has_when or p.yes or p.no or p.discount
         ):
+            if nlu.is_chatter(p.text):
+                # a question or "I told you already": never store it as part of the address, just ask for what is missing
+                turn = await self._address(p, st, ndr, lang, check_pincode, turn)
+                if nlu.asks_about_landmark(p.text):
+                    turn.replies = [self._landmark_answer(st, lang), *turn.replies]
+                return turn
             self._fragment(p, st)
             return await self._address(p, st, ndr, lang, check_pincode, turn)
 
@@ -337,6 +345,12 @@ class Agent:
         return turn
 
     # ---- address ------------------------------------------------------------------------------
+    @staticmethod
+    def _landmark_answer(st: dict, lang: str) -> str:
+        """"What is the landmark?": read back the one we hold; only explain the word when we hold none."""
+        lm = (st.get("addr") or {}).get("landmark")
+        return render("landmark_noted", lang, landmark=lm) if lm else render("explain_landmark", lang)
+
     @staticmethod
     def _fragment(p: nlu.Parsed, st: dict) -> None:
         """Assign a free-text fragment to whichever address field is still missing."""
