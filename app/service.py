@@ -196,6 +196,10 @@ class Service:
             self.store.add_event(w.get("conv_id"), awb, "write_unknown", {"action": action})
             return False, None
         except TmsError as exc:
+            if action == "address" and not payload.get("landmark") and exc.status in (400, 422) and not key.endswith("-lm"):
+                # the TMS may insist on a non-empty landmark: retry once, with its own key, saying so explicitly
+                self.store.add_event(w.get("conv_id"), awb, "landmark_placeholder_retry", {"http": exc.status})
+                return await self._call_tms(tms, awb, action, {**payload, "landmark": "Not provided"}, key + "-lm")
             self.store.upsert_write(key, status="failed", attempts=attempts, response_json=json.dumps({"status": exc.status}))
             self.store.add_event(w.get("conv_id"), awb, "write_failed", {"action": action, "http": exc.status})
             return False, None

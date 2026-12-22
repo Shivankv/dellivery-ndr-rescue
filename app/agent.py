@@ -15,7 +15,7 @@ from typing import Awaitable, Callable
 from . import nlu
 from .brands import BrandConfig
 from .llm import LLM, apply_to_parsed
-from .templates import missing_text, opening_key, render, slot_word
+from .templates import menu_text, missing_text, opening_key, render, slot_word
 
 RESCUE_OUTCOMES = {"reattempt_scheduled", "address_updated", "switched_prepaid"}
 MAX_UNCLEAR = 3
@@ -115,8 +115,20 @@ class Agent:
             return turn
         if stage == "resolved":
             last = conv.get("outcome")
-            wants = p.wants_address_change or p.wants_time_change
-            changes = (last in ("reattempt_scheduled", "address_updated") and (p.has_when or p.rto or p.has_address or wants)) or \
+            m = re.fullmatch(r"\W*([1-4])\W*", p.text or "")
+            if m and last in RESCUE_OUTCOMES:       # the numbered menu shown after "Done!"
+                c = m.group(1)
+                p.bare_number = None
+                if c == "1":
+                    p.wants_address_change = True
+                elif c == "2":
+                    p.wants_time_change = True
+                elif c == "3" and last != "switched_prepaid":
+                    p.prepaid = True
+                elif c == "4":
+                    p.rto = True
+            wants = p.wants_address_change or p.wants_time_change or p.prev_address
+            changes = (last in ("reattempt_scheduled", "address_updated") and (p.has_when or p.rto or p.prepaid or p.has_address or wants)) or \
                       (last == "switched_prepaid" and (p.rto or wants))
             if changes and not (p.yes and not p.has_when and not wants):
                 # the customer changed their mind after we had written to the TMS: reopen and run the normal flow
@@ -127,9 +139,9 @@ class Agent:
                 turn.status = "open"
                 turn.events.append(("reopened", {"after": last}))
             else:
-                if p.words > 2 or "?" in p.text:        # a bare "ok" / "thanks" needs no reply; anything else does
+                if (p.words > 2 or "?" in p.text) and not p.thanks:        # a bare "ok" / "thanks" needs no reply; anything else does
                     st["acked"] = True
-                    turn.replies = [render("already_done", lang)]
+                    turn.replies = [render("already_done", lang) + "\n" + menu_text(lang, prepaid=last != "switched_prepaid")]
                 turn.events.append(("message_after_resolution", {}))
                 return turn
         if stage == "handoff":
@@ -230,6 +242,22 @@ class Agent:
             turn.replies = [render("confirm_prepaid", lang)]
             turn.events.append(("intent", {"intent": "prepaid"}))
             return turn
+
+        # b0. "no landmark": the landmark is optional, so this answers the question
+        if p.no_landmark and st["stage"] == "await_address" and cfg.allows("address") and not p.has_when:
+            return await self._address(p, st, ndr, lang, check_pincode, turn)
+
+        # b1. "send it to the previous address": offer the address saved earlier in THIS chat, for confirmation
+        if p.prev_address and cfg.allows("address"):
+            hist = st.get("addr_hist") or []
+            cur = hist[-1] if hist else None
+            prev = next((h for h in reversed(hist[:-1]) if h != cur), None)
+            if prev:
+                st["pending"] = {"action": "address", **prev}
+                st["stage"] = "confirm"
+                turn.replies = [self._confirm_text(lang, prev["line1"], prev["landmark"], prev["city"], prev["pincode"])]
+                turn.events.append(("intent", {"intent": "address_revert"}))
+                return turn
 
         # b2. "I wanted to change the address / the delivery time" - ask for the new details
         if p.wants_address_change and cfg.allows("address") and not p.has_address:
@@ -450,6 +478,9 @@ class Agent:
             a["line1"] = ", ".join(x for x in (a["house"], a["street"]) if x)
         if p.addr_landmark:
             a["landmark"] = p.addr_landmark
+            a.pop("lm_skip", None)
+        elif p.no_landmark and not a.get("landmark"):
+            a["lm_skip"] = True              # the landmark is optional: "no landmark" is a complete answer
         known_city = ((ndr.get("address") or {}).get("city") or "").lower()
         if p.addr_city:
             a["city"] = p.addr_city
@@ -494,13 +525,23 @@ class Agent:
         missing = []
         if not a.get("line1") or not re.search(r"\d", a["line1"]):
             missing.append("line1")
-        if not a.get("landmark"):
+        if not a.get("landmark") and not a.get("lm_skip"):
             missing.append("landmark")
         if not a.get("pincode"):
             missing.append("pincode")
+        new_info = bool(p.addr_line1 or p.addr_house or p.addr_street or p.addr_pincode or p.bare_number or p.addr_city)
+        if missing == ["landmark"] and a.get("lm_asked") and new_info:
+            a["lm_skip"], missing = True, []     # asked once already: carry on without it
+        if "landmark" in missing:
+            a["lm_asked"] = True
+        if missing == ["landmark"]:
+            turn.replies = [render("ask_landmark_optional", lang)]
+            return turn
         if missing:
             turn.replies = [render("ask_address", lang, missing=missing_text(lang, missing))]
             return turn
+        if a.get("lm_skip") and not a.get("landmark"):
+            a["landmark"] = ""
 
         city = a.get("city") or (ndr.get("address") or {}).get("city") or ""
         if not a.get("city") and info and info.get("district"):
@@ -512,8 +553,13 @@ class Agent:
         st["pending"] = {"action": "address", "line1": a["line1"], "landmark": a["landmark"], "city": city,
                          "pincode": a["pincode"]}
         st["stage"] = "confirm"
-        turn.replies = [render("confirm_address", lang, line1=a["line1"], landmark=a["landmark"], city=city, pin=a["pincode"])]
+        turn.replies = [self._confirm_text(lang, a["line1"], a["landmark"], city, a["pincode"])]
         return turn
+
+    @staticmethod
+    def _confirm_text(lang: str, line1: str, landmark: str, city: str, pin: str) -> str:
+        key = "confirm_address" if landmark else "confirm_address_nolm"
+        return render(key, lang, line1=line1, landmark=landmark, city=city, pin=pin)
 
     # ---- confirmation -------------------------------------------------------------------------
     def _confirm(self, st: dict, pend: dict, cfg: BrandConfig, lang: str, turn: Turn) -> Turn:
@@ -526,6 +572,7 @@ class Agent:
             turn.outcome = "reattempt_scheduled"
         elif act == "address":
             turn.write = {"action": "address", "payload": {k: pend[k] for k in ("line1", "landmark", "city", "pincode")}}
+            st.setdefault("addr_hist", []).append({k: pend[k] for k in ("line1", "landmark", "city", "pincode")})
             turn.done_text = render("done_address", lang)
             turn.outcome = "address_updated"
         elif act == "prepaid":
@@ -536,6 +583,8 @@ class Agent:
             turn.write = {"action": "rto", "payload": {"reason": pend.get("reason", "customer request")}}
             turn.done_text = render("done_rto", lang)
             turn.outcome = "rto_confirmed"
+        if act != "rto" and turn.done_text:
+            turn.done_text += "\n\n" + menu_text(lang, prepaid=act != "prepaid")
         turn.status = "resolved"
         turn.events.append(("confirmed", {"action": act}))
         return turn

@@ -216,10 +216,10 @@ T: dict[str, dict[str, str]] = {
         "ta": "வணக்கம் {name}, உங்கள் {brand} ஆர்டர் டெலிவரி பற்றிய நினைவூட்டல். நாள் மற்றும் நேரம் (காலை/மதியம்/மாலை) சொல்லுங்கள், அல்லது நிறுத்த STOP என்று அனுப்புங்கள்.",
     },
     "already_done": {
-        "en": "Your request is already done. If you want to change the address or the delivery day, just tell me. For anything else, our support team can help.",
-        "hi": "आपका अनुरोध पहले ही पूरा हो चुका है। पता या डिलीवरी का दिन बदलना हो तो मुझे बताइए। और मदद के लिए हमारी सपोर्ट टीम से संपर्क करें।",
-        "hinglish": "Aapka request pehle hi ho chuka hai. Address ya delivery ka din badalna ho toh mujhe bataiye. Aur madad ke liye hamari support team se sampark karein.",
-        "ta": "உங்கள் கோரிக்கை ஏற்கனவே முடிந்துவிட்டது. முகவரி அல்லது டெலிவரி நாளை மாற்ற வேண்டுமெனில் என்னிடம் சொல்லுங்கள். மற்றவற்றுக்கு எங்கள் சப்போர்ட் குழுவைத் தொடர்பு கொள்ளுங்கள்.",
+        "en": "Your request is already done.",
+        "hi": "आपका अनुरोध पहले ही पूरा हो चुका है।",
+        "hinglish": "Aapka request pehle hi ho chuka hai.",
+        "ta": "உங்கள் கோரிக்கை ஏற்கனவே முடிந்துவிட்டது.",
     },
     "write_failed": {
         "en": "Sorry, we couldn't update this just now. Our support team will confirm it with you shortly.",
@@ -267,6 +267,37 @@ def render(key: str, lang: str, **kw) -> str:
 
 def slot_word(lang: str, slot: str) -> str:
     return SLOT_WORD.get(lang, SLOT_WORD["en"])[slot]
+
+
+MENU_LINES = {
+    "en": ("Need a change? Reply with a number:", "1 - Change delivery address", "2 - Change delivery day/time", "3 - Pay online instead of cash", "4 - Cancel the order"),
+    "hi": ("कुछ बदलना है? नंबर लिखकर भेजें:", "1 - डिलीवरी का पता बदलें", "2 - डिलीवरी का दिन/समय बदलें", "3 - कैश की जगह ऑनलाइन भुगतान", "4 - ऑर्डर रद्द करें"),
+    "hinglish": ("Kuch badalna hai? Number bhejein:", "1 - Delivery address badlein", "2 - Delivery ka din/samay badlein", "3 - Cash ki jagah online payment", "4 - Order cancel karein"),
+    "ta": ("மாற்றம் வேண்டுமா? எண்ணை அனுப்புங்கள்:", "1 - டெலிவரி முகவரியை மாற்ற", "2 - டெலிவரி நாள்/நேரத்தை மாற்ற", "3 - பணத்துக்குப் பதில் ஆன்லைனில் செலுத்த", "4 - ஆர்டரை ரத்து செய்ய"),
+}
+
+
+def menu_text(lang: str, prepaid: bool = True) -> str:
+    head, a, d, p, c = MENU_LINES.get(lang, MENU_LINES["en"])
+    return "\n".join([head, a, d, *([p] if prepaid else []), c])
+
+
+NO_LM = {
+    "ask_landmark_optional": {
+        "en": "Thanks. Is there a landmark nearby (a temple, mall, school)? It is optional - send it, or reply NO LANDMARK to skip.",
+        "hi": "धन्यवाद। पास में कोई लैंडमार्क है (मंदिर, मॉल, स्कूल)? यह ज़रूरी नहीं है - भेजें, या छोड़ने के लिए \"लैंडमार्क नहीं\" लिखें।",
+        "hinglish": "Shukriya. Paas mein koi landmark hai (mandir, mall, school)? Yeh zaroori nahin hai - bhejein, ya chhodne ke liye \"landmark nahin\" likhein.",
+        "ta": "நன்றி. அருகில் ஏதேனும் அடையாளம் (கோயில், மால், பள்ளி) உள்ளதா? இது கட்டாயமில்லை - அனுப்புங்கள், அல்லது தவிர்க்க \"அடையாளம் இல்லை\" என்று எழுதுங்கள்.",
+    },
+    "confirm_address_nolm": {
+        "en": "Please confirm your address: {line1}, {city} - {pin} (no landmark). Reply YES to confirm.",
+        "hi": "कृपया पता पक्का करें: {line1}, {city} - {pin} (कोई लैंडमार्क नहीं)। पक्का करने के लिए YES लिखें।",
+        "hinglish": "Kripya address pakka karein: {line1}, {city} - {pin} (koi landmark nahin). Pakka karne ke liye YES likhein.",
+        "ta": "முகவரியை உறுதிப்படுத்துங்கள்: {line1}, {city} - {pin} (அடையாளம் இல்லை). உறுதிப்படுத்த YES என்று அனுப்புங்கள்.",
+    },
+}
+
+T.update(NO_LM)
 
 
 def missing_text(lang: str, fields: list[str]) -> str:

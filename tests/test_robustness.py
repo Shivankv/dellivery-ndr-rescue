@@ -428,3 +428,141 @@ async def test_messages_after_completion_are_answered_but_thanks_is_not(env):
     cid = await _only_conv(env)
     assert await say(env, cid, "ok thanks") == []
     assert await say(env, cid, "Hallo? koi hai yahan")
+
+
+# ---- found in the sixth live session ---------------------------------------------------------------------------------
+@pytest.mark.parametrize("msg", ["actually yeh bhi galat address hain, ek aur baar change kar sakti hoon kya? address ko",
+                                 "address change karni hain", "can I change the address once more?"])
+async def test_second_change_request_after_a_second_confirmation(env, msg):
+    out, w = await _addr_chat(env, ["Flat 5, Rose Villa, near Park, 411021", "YES"])
+    cid = await _only_conv(env)
+    await say(env, cid, "address change karna hai"); await say(env, cid, "Flat 9, Lotus Street, near City Mall, 411045"); await say(env, cid, "YES")
+    out = await say(env, cid, msg)
+    assert out and any(k in " ".join(out).lower() for k in ("landmark", "pincode")), out
+
+
+async def test_address_change_wording_keeps_the_hinglish_language(env):
+    out, w = await _addr_chat(env, ["Flat 5, Rose Villa, near Park, 411021", "YES"])
+    cid = await _only_conv(env)
+    out = await say(env, cid, "address change karni hain")
+    assert "Mujhe" in " ".join(out) or "mujhe" in " ".join(out), out
+
+
+async def test_thanks_after_done_gets_no_second_message(env):
+    out, w = await _addr_chat(env, ["Flat 5, Rose Villa, near Park, 411021", "YES"])
+    cid = await _only_conv(env)
+    for t in ("Okay thank you", "thanks", "ok thanks a lot", "shukriya ji", "धन्यवाद"):
+        assert await say(env, cid, t) == [], t
+
+
+async def test_customer_can_go_back_to_the_previous_address_of_this_chat(env):
+    out, w = await _addr_chat(env, ["Flat 5, Rose Villa, near Park, 411021", "YES"])
+    cid = await _only_conv(env)
+    await say(env, cid, "address change karna hai"); await say(env, cid, "Flat 9, Lotus Street, near City Mall, 411045"); await say(env, cid, "YES")
+    out = await say(env, cid, "Pehle jo address tha na ussi pe bhijva deejiye")
+    assert "411021" in " ".join(out), out
+    await say(env, cid, "YES")
+    a = env.tms.writes_for("AWB1", "address")
+    assert len(a) == 3 and a[-1]["pincode"] == "411021" and a[-1]["line1"] == "Flat 5, Rose Villa", a
+
+
+async def test_previous_address_without_history_asks_for_the_address(env):
+    cid, _ = await env.start(reason="ADDRESS_ISSUE", lang="en")
+    out = await say(env, cid, "send it to my previous address")
+    assert out and not env.tms.writes_for("AWB1", "address")
+
+
+# ---- optional landmark and the numbered menu -----------------------------------------------------------------------------
+async def test_landmark_is_asked_once_and_can_be_skipped(env):
+    out, w = await _addr_chat(env, ["Flat 5, Rose Villa, 411021"])
+    assert any("optional" in x.lower() for x in out), out
+    out = await say(env, await _only_conv(env), "no landmark")
+    assert "no landmark" in " ".join(out).lower() and "near" not in " ".join(out).lower(), out
+    await say(env, await _only_conv(env), "YES")
+    w = env.tms.writes_for("AWB1", "address")
+    assert w[-1]["landmark"] == "" and w[-1]["pincode"] == "411021", w
+
+
+@pytest.mark.parametrize("skip", ["landmark nahin hai", "koi landmark nahi", "कोई लैंडमार्क नहीं", "அருகில் எதுவும் இல்லை", "nothing nearby"])
+async def test_no_landmark_in_every_language(env, skip):
+    cid, _ = await env.start(reason=AD, lang="en")
+    await say(env, cid, "Flat 5, Rose Villa, 411021")
+    out = await say(env, cid, skip)
+    assert out and "411021" in " ".join(out), out
+
+
+async def test_second_address_without_landmark_goes_ahead(env):
+    cid, _ = await env.start(reason=AD, lang="en")
+    await say(env, cid, "Flat 5, Rose Villa, 411021")
+    out = await say(env, cid, "Flat 5, Rose Villa, Pune 411021")      # still no landmark: do not ask again
+    assert "411021" in " ".join(out) and "optional" not in " ".join(out).lower(), out
+
+
+async def test_a_question_does_not_skip_the_landmark(env):
+    cid, _ = await env.start(reason=AD, lang="en")
+    await say(env, cid, "Flat 5, Rose Villa, 411021")
+    out = await say(env, cid, "what is a landmark?")
+    assert env.tms.writes_for("AWB1", "address") == []
+    assert "optional" in " ".join(out).lower() or "landmark" in " ".join(out).lower()
+
+
+async def test_tms_that_rejects_an_empty_landmark_gets_a_placeholder(env):
+    from app.tms import TmsError
+    orig = env.tms.update_address
+
+    async def strict(awb, line1, landmark, city, pincode, idem_key):
+        if not landmark:
+            raise TmsError(422, {"error": "landmark required"})
+        return await orig(awb, line1, landmark, city, pincode, idem_key)
+    env.tms.update_address = strict
+    cid, _ = await env.start(reason=AD, lang="en")
+    await say(env, cid, "Flat 5, Rose Villa, 411021"); await say(env, cid, "no landmark"); await say(env, cid, "YES")
+    w = env.tms.writes_for("AWB1", "address")
+    assert len(w) == 1 and w[0]["landmark"] == "Not provided", w
+
+
+@pytest.mark.parametrize("lang,word", [("en", "1 -"), ("hinglish", "1 -"), ("hi", "1 -"), ("ta", "1 -")])
+async def test_menu_follows_done_in_every_language(env, lang, word):
+    cid, _ = await env.start(reason=NR, lang=lang)
+    await say(env, cid, "tomorrow morning" if lang == "en" else "kal subah")
+    out = await say(env, cid, "yes")
+    txt = " ".join(out)
+    assert word in txt and "4 -" in txt, out
+
+
+async def test_menu_numbers_after_done(env):
+    cid, _ = await env.start(reason=NR, lang="en")
+    await say(env, cid, "tomorrow morning"); await say(env, cid, "yes")
+    out = await say(env, cid, "1");  assert "address" in " ".join(out).lower() or "landmark" in " ".join(out).lower(), out
+    cid2, _ = await env.start(reason=NR, lang="en", awb="AWB2") if False else (None, None)
+
+
+async def test_each_menu_number(env):
+    async def fresh():
+        cid, _ = await env.start(reason=NR, lang="en")
+        await say(env, cid, "tomorrow morning"); await say(env, cid, "yes")
+        return cid
+    cid = await fresh(); out = " ".join(await say(env, cid, "1")).lower(); assert "house" in out or "address" in out, out
+    cid = await fresh(); out = " ".join(await say(env, cid, "2")).lower(); assert "day" in out, out
+    cid = await fresh(); out = " ".join(await say(env, cid, "3")).lower(); assert "online" in out or "prepaid" in out or "yes" in out, out
+    cid = await fresh(); out = " ".join(await say(env, cid, "4")).lower(); assert "cancel" in out or "return" in out, out
+    assert env.tms.writes_for("AWB1", "rto") == []        # asking is not cancelling: it still needs a YES
+
+
+async def test_a_digit_is_only_a_menu_choice_after_done(env):
+    cid, _ = await env.start(reason=AD, lang="en")
+    await say(env, cid, "Flat 5, Rose Villa, near Park")
+    await say(env, cid, "411021")                           # a pincode is not a menu choice
+    assert env.tms.writes_for("AWB1", "rto") == []
+
+
+@pytest.mark.parametrize("form", ["House No: 24B, Street: Lakshmi Nagar, City: Coimbatore, Landmark: Murugan Temple, PIN Code: 641012",
+                                  "House No: 24B, Street: Lakshmi Nagar, City: Coimbatore, PIN Code: 641012. No landmark."])
+async def test_text_the_chat_form_sends_is_understood(env, form):
+    cid, _ = await env.start(reason=AD, lang="en")
+    out = await say(env, cid, form)
+    assert "641012" in " ".join(out) and "Coimbatore" in " ".join(out), out
+    await say(env, cid, "YES")
+    w = env.tms.writes_for("AWB1", "address")[-1]
+    assert w["line1"] == "24B, Lakshmi Nagar" and w["city"] == "Coimbatore", w
+    assert w["landmark"] in ("Murugan Temple", ""), w

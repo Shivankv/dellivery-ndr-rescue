@@ -9,10 +9,20 @@ header{background:#075e54;color:#fff;padding:12px 14px}header b{display:block}he
 .b{max-width:80%;padding:7px 10px;border-radius:8px;white-space:pre-wrap;box-shadow:0 1px 1px rgba(0,0,0,.12)}
 .agent{background:#fff;align-self:flex-start}.customer{background:#d9fdd3;align-self:flex-end}.agent.human{background:#fff3c4}
 form{display:flex;gap:6px;padding:8px;background:#f0f2f5}input{flex:1;padding:10px;border:0;border-radius:20px;font:inherit}button{border:0;background:#075e54;color:#fff;border-radius:20px;padding:0 16px;font:inherit}
+#chips{display:flex;gap:6px;padding:6px 8px;overflow-x:auto;background:#f0f2f5;border-top:1px solid #ddd}
+#chips button{background:#fff;color:#075e54;border:1px solid #075e54;padding:6px 12px;white-space:nowrap;font-size:13px}
+#af{display:none;padding:8px;background:#f0f2f5;gap:6px;flex-direction:column;border-top:1px solid #ddd}
+#af input{flex:none;border:1px solid #ccc;border-radius:8px;padding:8px}#af .row{display:flex;gap:6px}#af .row input{flex:1;min-width:0}
+#af small{color:#555}#af button{padding:9px 16px;border-radius:8px}
 .note{text-align:center;color:#555;font-size:12px;padding:20px}
 </style></head><body><div id="app">
 <header><b id="title">Dellivery</b><small id="sub">Delivery assistant</small></header>
 <div id="msgs"></div>
+<div id="chips" style="display:none"></div>
+<div id="af"><small>Fill the details and press Confirm. Landmark is optional.</small>
+<input id="a_house" placeholder="House / flat no. *"><input id="a_street" placeholder="Street / area">
+<div class="row"><input id="a_city" placeholder="City"><input id="a_pin" placeholder="Pincode * (6 digits)" inputmode="numeric" maxlength="6"></div>
+<input id="a_lm" placeholder="Landmark (optional)"><button id="a_ok" type="button">Confirm</button></div>
 <form id="f"><input id="t" placeholder="Type a message (English, हिंदी, Hinglish, தமிழ்)" autocomplete="off"><button>Send</button></form></div>
 <script>
 function picker(){
@@ -32,7 +42,18 @@ async function load(){if(!c){picker();return}
  const d=await r.json();document.getElementById('title').textContent=d.brand+' · Dellivery';
  if(d.messages.length===last)return;last=d.messages.length;box.replaceChildren();
  d.messages.forEach(m=>{const e=document.createElement('div');e.className='b '+m.role+(m.human?' human':'');e.textContent=m.text;box.append(e)});box.scrollTop=box.scrollHeight}
-document.getElementById('f').onsubmit=async e=>{e.preventDefault();const i=document.getElementById('t');const v=i.value.trim();if(!v||!c)return;i.value='';
- await fetch('/api/chat/'+c+'/send',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:v})});load()};
+async function send(v){if(!v||!c)return;
+ await fetch('/api/chat/'+c+'/send',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:v})});load()}
+document.getElementById('f').onsubmit=e=>{e.preventDefault();const i=document.getElementById('t');const v=i.value.trim();i.value='';send(v)};
+if(c){const ch=document.getElementById('chips');ch.style.display='flex';
+ [['YES','YES'],['NO','NO'],['Change address','Change address'],['Change delivery date','Change delivery date'],['Pay online','Pay online'],['Cancel order','Cancel order'],['Address form','']]
+ .forEach(([l,t])=>{const b=document.createElement('button');b.type='button';b.textContent=l;
+  b.onclick=()=>{if(t)send(t);else{const f=document.getElementById('af');f.style.display=f.style.display==='flex'?'none':'flex'}};ch.append(b)});
+ document.getElementById('a_ok').onclick=()=>{const g=id=>document.getElementById(id).value.trim();
+  const house=g('a_house'),pin=g('a_pin');if(!house||!/^\d{6}$/.test(pin)){alert('Please enter the house/flat number and a 6-digit pincode.');return}
+  const parts=['House No: '+house];if(g('a_street'))parts.push('Street: '+g('a_street'));if(g('a_city'))parts.push('City: '+g('a_city'));
+  if(g('a_lm'))parts.push('Landmark: '+g('a_lm'));parts.push('PIN Code: '+pin);
+  send(parts.join(', ')+(g('a_lm')?'':'. No landmark.'));['a_house','a_street','a_city','a_pin','a_lm'].forEach(id=>document.getElementById(id).value='');
+  document.getElementById('af').style.display='none'}}
 load();if(c)setInterval(load,2000);
 </script></body></html>

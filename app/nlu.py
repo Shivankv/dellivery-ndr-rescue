@@ -27,6 +27,8 @@ HINGLISH_TOKENS = {
     "haan", "han", "nahi", "nahin", "kal", "parso", "parson", "aaj", "subah", "subha", "shaam", "dopahar",
     "bhej", "bhejo", "karo", "kar", "hai", "hoon", "tha", "thi", "ghar", "mein", "main", "mai", "ko", "ke",
     "paas", "kripya", "chahiye", "chahie", "bhaiya", "aa", "jao", "do", "dena", "galat", "sahi", "theek",
+    "karni", "karna", "karne", "sakti", "sakata", "kijiye", "kijiyega", "deejiye", "dijiye", "bhijva", "bhijwa", "badalna", "badalni",
+    "badal", "chahti", "chahta", "vala", "wala", "wali", "vali", "ussi", "usi", "wohi", "vohi", "yeh", "ye", "jo", "pe", "par",
     "thik", "wapas", "le", "kya", "kyun", "baar", "pagal", "bekaar", "bekar", "dimaag", "mat", "khao", "abhi",
     "pay", "karta", "sakta", "toh", "pehle", "phir", "lunga", "ek", "accha", "batao", "kaun", "jeeta",
     "bhejna", "band", "maine", "aap", "aapka", "apna", "mera", "meri", "mujhe", "tum", "log", "nahi", "ab",
@@ -39,7 +41,7 @@ EN_TOKENS = {
     "no", "what", "good", "phone", "recommend", "cricket", "score", "people", "useless", "time", "link",
 }
 # English words that Hindi/Tamil speakers use inside their own sentences: on their own they say nothing about the language
-LOANWORDS = {"landmark", "address", "pincode", "pin", "code", "flat", "house", "plot", "road", "street", "ok", "okay", "cancel", "pay",
+LOANWORDS = {"change", "landmark", "address", "pincode", "pin", "code", "flat", "house", "plot", "road", "street", "ok", "okay", "cancel", "pay",
              "online", "upi", "cash", "delivery", "order", "time", "date", "slot", "sms", "otp", "number", "phone", "call", "whatsapp"}
 AMBIGUOUS_SHORT = {"yes", "ok", "okay", "correct", "stop", "no", "sure", "confirm", "thanks", "thank", "you", "yep", "yeah"}
 
@@ -215,8 +217,19 @@ CONFUSED = re.compile(
 _CHANGE = r"(?:chang\w*|badal\w*|badlo|update\w*|correct\w*|edit\w*|modif\w*|reschedul\w*|shift\w*|बदल\w*|बदलना|மாற்ற\w*|மாத்த\w*)"
 _PLACE = r"(?:address|add?ress|jagah|jagha|location|place|pata|पता|जगह|लोकेशन|முகவரி|இடம்|ஊர்)"
 _TIME = r"(?:time|date|slot|day|din|samay|tarikh|taareekh|दिन|समय|तारीख|तारीख़|தேதி|நேரம்|நாள்)"
-WANTS_ADDRESS_CHANGE = re.compile(rf"(?i)(?:{_CHANGE}\W+(?:\w+\W+){{0,3}}{_PLACE}|{_PLACE}\W+(?:\w+\W+){{0,3}}{_CHANGE})")
-WANTS_TIME_CHANGE = re.compile(rf"(?i)(?:{_CHANGE}\W+(?:\w+\W+){{0,3}}{_TIME}|{_TIME}\W+(?:\w+\W+){{0,3}}{_CHANGE})")
+WANTS_ADDRESS_CHANGE = re.compile(rf"(?i)(?:{_CHANGE}\W+(?:\w+\W+){{0,6}}{_PLACE}|{_PLACE}\W+(?:\w+\W+){{0,6}}{_CHANGE})")
+NO_LANDMARK = re.compile(r"(?i)(?:\bno\s+(?:landmark|land mark)s?\b|\bwithout\s+(?:a\s+)?landmark|\bnothing\s+(?:near|nearby)\b|\bno\s+(?:specific\s+)?landmark\b|"
+                         r"\b(?:koi\s+)?landmark\s+(?:nahi|nahin|nhi|nahin\s+hai|nahi\s+hai|nhi\s+hai|hai\s+nahi|hai\s+nahin)\b|\bkoi\s+landmark\s+nahi\w*|"
+                         r"\bskip\b|\bnone\b|\bn/?a\b|\bnahi\s+hai\s+koi\b|"
+                         r"(?:कोई\s+)?(?:लैंडमार्क|लैण्डमार्क)\s+(?:नहीं|नही)|(?:लैंडमार्क|लैण्डमार्क)\s+कोई\s+नहीं|"
+                         r"(?:லேண்ட்மார்க்|லேண்ட் மார்க்|அடையாளம்)\s+(?:எதுவும்\s+)?இல்லை|அருகில்\s+எதுவும்\s+இல்லை)")
+PREV_ADDRESS = re.compile(r"(?i)(?:\b(?:pehle|pehla|pichla|purana|purani|puraana|previous|old|earlier|original|first|last)\b\W+(?:\w+\W+){0,4}(?:address|pata)|"
+                          r"(?:address|pata)\W+(?:\w+\W+){0,3}(?:pehle|pehla|purana|old|previous|earlier)|"
+                          r"(?:पहले|पुराना|पुराने|முந்தைய|பழைய)\W+(?:\w+\W+){0,4}(?:पता|முகவரி|address))")
+THANKS_ONLY = re.compile(r"(?i)^\W*(?:(?:ok(?:ay)?|accha|acha|theek hai|thik hai|ji|haan ji|great|good|fine|cool|alright)\W+)*"
+                         r"(?:thanks?(?: you| a lot| so much)?|thank u|thx|ty|shukriya|dhanyavad|dhanyawad|धन्यवाद|शुक्रिया|நன்றி|ok(?:ay)?|accha|acha|theek hai|thik hai|ji|"
+                         r"great|good|cool|alright|bye)(?:\W+(?:you|ji|sir|madam|so much|a lot|bahut|bahut bahut))*\W*$")
+WANTS_TIME_CHANGE = re.compile(rf"(?i)(?:{_CHANGE}\W+(?:\w+\W+){{0,6}}{_TIME}|{_TIME}\W+(?:\w+\W+){{0,6}}{_CHANGE})")
 
 
 @dataclass
@@ -243,6 +256,9 @@ class Parsed:
     addr_extra: bool = False            # an address field we note but do not store ("State: Tamil Nadu")
     confused: bool = False
     wants_address_change: bool = False
+    prev_address: bool = False
+    no_landmark: bool = False
+    thanks: bool = False
     wants_time_change: bool = False
     has_address_words: bool = False
     bare_number: str | None = None
@@ -444,7 +460,7 @@ def _split_parts(body: str) -> list[str]:
 
 def parse_address_ex(text: str) -> dict:
     """Extract address fields from free text. Understands labelled fields ("House No: 24B", "City: Coimbatore")."""
-    t = text
+    t = NO_LANDMARK.sub("", text).strip(" .,;") if NO_LANDMARK.search(text) else text
     t = re.sub(r"(?is)^.*?\baddress\s+(?:has\s+)?(?:changed\s+to|is)\s*[:\-]?\s*(?=\S)", "", t, count=1) \
         if re.search(r"(?i)\baddress\s+(?:has\s+)?(?:changed\s+to|is)\b", t) else t
     labels = list(ADDR_LABEL.finditer(t))
@@ -550,6 +566,9 @@ def parse(text: str, today: date | None = None) -> Parsed:
     p = Parsed(text=t)
     p.confused = bool(CONFUSED.search(t))
     p.wants_address_change = bool(WANTS_ADDRESS_CHANGE.search(t))
+    p.prev_address = bool(PREV_ADDRESS.search(t)) and not p.has_address
+    p.no_landmark = bool(NO_LANDMARK.search(t))
+    p.thanks = bool(THANKS_ONLY.match(t.strip()))
     p.wants_time_change = bool(WANTS_TIME_CHANGE.search(t)) and not p.wants_address_change
     p.words = len(t.split())
     p.lang = detect_language(t)

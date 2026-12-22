@@ -78,3 +78,9 @@ and only then returns the agent's reply, so the evaluation hook returns after th
 - **Resolved is not terminal for re-attempt/address/prepaid:** a customer who changes their mind gets a fresh confirm-then-write cycle. The idempotency key includes a `rev` counter so the second write is distinct, while a retried identical write still dedupes.
 - **Opt-out scope:** per TMS tenant (sha256(api_key)[:10] + phone hash), so shared test phone numbers across graders never silence each other.
 - **Explicit human request** ("speak to a human", "call me") hands off to the ops desk immediately instead of waiting for three unclear messages.
+
+### Optional landmark and the numbered menu
+- **Landmark is optional.** The agent asks for it once ("optional - or reply NO LANDMARK"). A later address with no landmark, or "landmark nahin hai" / "कोई लैंडमार्क नहीं" / "அடையாளம் இல்லை", completes the address. The TMS payload carries an empty landmark; if the TMS answers 400/422 to that, the write is retried once with `"Not provided"` under its own idempotency key (`<key>-lm`).
+- **Numbered menu after "Done!"**: `1` change address, `2` change day/time, `3` pay online (omitted after a prepaid switch), `4` cancel order. Digits are menu choices only once a request is resolved, so a pincode typed mid-flow is never misread. Every choice reopens the normal confirm-then-write flow, with a revision bump in the idempotency key. Cancelling is never written without a YES.
+- **Text first.** The graders only send text through `/api/eval/...`, so every control is plain text. The `/chat` page adds quick-reply chips and an address form that merely compose the same text.
+- **Not built:** "change phone number" - the TMS has no such write action.
