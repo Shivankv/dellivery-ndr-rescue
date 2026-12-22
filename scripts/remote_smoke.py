@@ -32,13 +32,14 @@ SCENARIOS = [
                              "Sorry, 411021 hai", "Haan sahi hai"]),
     ("COD_NOT_READY", "ta", ["பணம் இல்லை. ஆன்லைனில் செலுத்தலாமா?", "ஆம், சரி"]),
     ("CUSTOMER_REFUSED", "en", ["I never ordered this. Cancel it.", "Yes, correct"]),
-    ("CUSTOMER_NOT_REACHABLE", "en", ["STOP"]),
-    # 7: the customer changes their mind AFTER the "Done!" message; expect the TMS to end on the NEW date (see CHANGE_TO below)
+    # 6: the customer changes their mind AFTER the "Done!" message; expect the TMS to end on the NEW date (see CHANGE_TO below)
     ("CUSTOMER_NOT_REACHABLE", "en", ["Tomorrow afternoon please", "Yes", "__CHANGE__", "Yes"]),
+    # 7: STOP last: it opts the (shared) test phone out for this tenant, so nothing after it would get a message
+    ("CUSTOMER_NOT_REACHABLE", "en", ["STOP"]),
 ]
 _ist = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
 CHANGE_TO = next(_ist + timedelta(days=d) for d in (2, 3, 1) if (_ist + timedelta(days=d)).weekday() != 6)
-SCENARIOS[-1][2][2] = f"Actually can you make it {CHANGE_TO.day} {CHANGE_TO.strftime('%b')} evening?"
+SCENARIOS[5][2][2] = f"Actually can you make it {CHANGE_TO.day} {CHANGE_TO.strftime('%b')} evening?"
 
 
 def get_shipment(awb, tries=6):
@@ -65,6 +66,9 @@ for n, (reason, lang, turns) in enumerate(SCENARIOS, 1):
     awb = d.get("awb") or (d.get("ndr") or {}).get("awb")
     print(f"\n--- {n}: {reason} / {lang}  awb={awb}")
     s = post_app("/api/eval/conversations", {"awb": awb, "tms_api_key": key})
+    if not s["messages"]:
+        print("bot: (no message: the app treats this phone number as opted out, e.g. after the STOP scenario)")
+        continue
     print("bot:", s["messages"][0]["text"][:90])
     for t in turns:
         out = post_app(f"/api/eval/conversations/{s['conversation_id']}/messages", {"text": t})
@@ -73,6 +77,6 @@ for n, (reason, lang, turns) in enumerate(SCENARIOS, 1):
     sh = get_shipment(awb)
     print("TMS:", {k: sh.get(k) for k in ("status", "payment_mode", "next_attempt", "opted_out")}, "| address:", sh.get("address"))
     print("timeline:", [e.get("event") for e in sh.get("timeline", [])])
-    if n == 7:
+    if n == 6:
         ok = (sh.get("next_attempt") or {}).get("date") == CHANGE_TO.isoformat()
         print("CHANGE OF MIND:", "PASS" if ok else f"CHECK: expected next_attempt {CHANGE_TO.isoformat()} evening")

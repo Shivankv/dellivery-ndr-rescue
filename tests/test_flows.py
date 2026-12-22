@@ -244,3 +244,19 @@ async def test_rto_is_final_and_does_not_reopen(env):
     assert len(env.tms.writes_for("AWB1", "rto")) == 1
     await say(env, cid, "ok deliver tomorrow then")
     assert env.tms.writes_for("AWB1", "reattempt") == []
+
+
+async def test_opt_out_is_scoped_to_the_tms_tenant(env):
+    """One tenant's STOP must not silence another tenant's customers that happen to share a phone number."""
+    ev1 = make_event(awb="T1", phone="9000000077")
+    env.tms.events["T1"] = ev1
+    cid, _ = await env.svc.start_from_event(ev1, api_key="key-A", reuse=False)
+    await say(env, cid, "STOP")
+    ev2 = make_event(awb="T2", phone="9000000077")
+    env.tms.events["T2"] = ev2
+    _, opening_same = await env.svc.start_from_event(ev2, api_key="key-A", reuse=False)
+    assert opening_same == []                                                    # same tenant: still blocked
+    ev3 = make_event(awb="T3", phone="9000000077")
+    env.tms.events["T3"] = ev3
+    _, opening_other = await env.svc.start_from_event(ev3, api_key="key-B", reuse=False)
+    assert opening_other and "STOP" in opening_other[0]                          # other tenant: normal conversation

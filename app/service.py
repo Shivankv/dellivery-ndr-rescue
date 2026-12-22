@@ -33,6 +33,14 @@ def idem_key(conv: dict, action: str, payload: dict) -> str:
     return "ndr-" + hashlib.sha256(base.encode()).hexdigest()[:40]
 
 
+def optout_key(api_key: str | None, phone_hash: str) -> str:
+    """Opt-outs are scoped to the TMS tenant (API key) they were given under. With Dellivery's single production key this is
+    exactly "per phone number"; in the sandbox, where every test tenant has its own copy of the data and phone numbers repeat,
+    one tenant's STOP must not silence another tenant's customers."""
+    scope = hashlib.sha256(api_key.encode()).hexdigest()[:10] if api_key else "default"
+    return f"{scope}:{phone_hash}"
+
+
 class Service:
     def __init__(self, store: Store, settings: Settings, tms_provider: Callable[[str], Any], agent: Agent,
                  brands: BrandConfigs, now_fn: Callable[[], datetime] | None = None,
@@ -75,7 +83,7 @@ class Service:
         ph = hash_phone(phone) if phone else ""
         cfg = self.brands.get(event.get("brand"))
         state = initial_state(cust.get("preferred_language"), cfg, event.get("reason_code", ""))
-        opted = bool(ph) and self.store.is_opted_out(ph)
+        opted = bool(ph) and self.store.is_opted_out(optout_key(api_key or self.s.tms_api_key, ph))
         if opted:
             state["stage"] = "opted_out"
         cid = self.store.create_conversation(
@@ -120,7 +128,7 @@ class Service:
             if turn.write:
                 action = turn.write["action"]
                 if action == "opt_out":
-                    self.store.add_optout(conv["phone_hash"], awb)   # block locally first (legal), then tell the TMS
+                    self.store.add_optout(optout_key(self._keys.get(cid) or self.s.tms_api_key, conv["phone_hash"]), awb)  # block locally first (legal), then tell the TMS
                     self.store.add_event(cid, awb, "opt_out_blocked", {})
                 ok, resp = await self._do_write(conv, action, turn.write["payload"])
                 if action != "opt_out":
