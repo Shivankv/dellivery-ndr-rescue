@@ -21,6 +21,7 @@ from .config import Settings
 from .fake_tms import IST, FakeTms, load_events
 from .llm import LLM
 from .pii import install_log_filter
+from .pincode import PincodeLookup
 from .service import Service
 from .store import Store
 from .tms import TmsError, TmsRegistry
@@ -58,6 +59,7 @@ class DemoReq(BaseModel):
 def create_app(settings: Settings | None = None, tms_provider: Callable[[str], Any] | None = None,
                now_fn: Callable[[], datetime] | None = None) -> FastAPI:
     s = settings or Settings.from_env()
+    injected_provider = tms_provider   # tests inject a provider; they must never call the network
     install_log_filter()
     store = Store(s.db_path)
     demo_tms: FakeTms | None = None
@@ -73,7 +75,8 @@ def create_app(settings: Settings | None = None, tms_provider: Callable[[str], A
     real_provider = tms_provider
     tms_provider = lambda key: sandbox_tms if key == DEMO_KEY else real_provider(key)  # noqa: E731
     llm = LLM(s, store=store)
-    svc = Service(store, s, tms_provider, Agent(llm), BrandConfigs.load(os.path.join(ROOT, s.brand_config_path)), now_fn=now_fn)
+    pin_lookup = PincodeLookup(s.pincode_lookup_url).info if (s.pincode_lookup and injected_provider is None) else None
+    svc = Service(store, s, tms_provider, Agent(llm, pin_lookup), BrandConfigs.load(os.path.join(ROOT, s.brand_config_path)), now_fn=now_fn)
 
     async def background() -> None:
         while True:

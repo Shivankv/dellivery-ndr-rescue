@@ -120,3 +120,7 @@ Hindi and Tamil templates were AI-written and have not had a native-speaker revi
 - **Tenant-scoped opt-out:** the local STOP block list is keyed by TMS API key plus phone hash, so one tenant's opt-outs never leak into another's.
 - **Robustness suite:** `tests/test_robustness.py` runs 76+ messy messages (typos, slang, Hinglish, Hindi, Tamil, Tanglish, wallets, landmarks, human-handoff, injection) through the agent.
 - **Try it yourself:** open `/chat`, pick a brand, situation and language; the bot opens the conversation and you reply as the customer. Demo chats use a private in-memory sandbox TMS (never a real tenant) and also show up in the ops console.
+
+## Bonus: pincode serviceability check
+- Every address is checked against the TMS (`GET /v1/pincodes/{pin}`): not 6 digits -> asked again; valid but not serviceable -> the customer is asked for another pincode. Nothing is written until the customer confirms.
+- Optional enrichment (`PINCODE_LOOKUP`, on by default): only the 6-digit pincode is sent to a free India Post lookup. If the city on file does not fit the pincode's district and the customer named no city, the district is used so a wrong city is not written back. It times out in ~3 s and fails open, so the chat never depends on it. Set `PINCODE_LOOKUP=false` to disable.

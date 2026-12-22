@@ -43,6 +43,8 @@ AMBIGUOUS_SHORT = {"yes", "ok", "okay", "correct", "stop", "no", "sure", "confir
 
 def detect_language(text: str) -> str | None:
     """hi / ta / hinglish / en, or None when the message is too short or ambiguous to tell."""
+    if FIELD.match(text.strip()) and not re.search(f"[{TAM}{DEV}]", text):
+        return None   # "House No: 24B" / "PIN Code: 641012" are address fields, not a choice of language
     if re.search(f"[{TAM}]", text):
         return "ta"
     if re.search(f"[{DEV}]", text):
@@ -206,6 +208,11 @@ class Parsed:
     addr_line1: str | None = None
     addr_landmark: str | None = None
     addr_pincode: str | None = None
+    addr_house: str | None = None       # from "House No: 24B"
+    addr_street: str | None = None      # from "Street: Lakshmi Nagar, 2nd Street"
+    addr_city: str | None = None        # from "City: Coimbatore"
+    addr_cities: tuple = ()             # known cities mentioned anywhere in the message
+    addr_extra: bool = False            # an address field we note but do not store ("State: Tamil Nadu")
     has_address_words: bool = False
     bare_number: str | None = None
     words: int = 0
@@ -216,7 +223,8 @@ class Parsed:
 
     @property
     def has_address(self) -> bool:
-        return bool(self.addr_line1 or self.addr_landmark or self.addr_pincode)
+        return bool(self.addr_line1 or self.addr_landmark or self.addr_pincode or self.addr_house or self.addr_street
+                    or self.addr_city or self.addr_extra)
 
 
 _MONTH_NAMES = {
@@ -326,54 +334,163 @@ def parse_slot(text: str) -> str | None:
     return None
 
 
-def parse_address(text: str) -> tuple[str | None, str | None, str | None]:
-    """Extract (line1, landmark, pincode) from a free-text address message."""
-    # drop lead-in sentences that carry no digits ("The address is wrong." / "Address galat hai.")
-    segs = [s for s in LEADIN_SPLIT.split(text) if s and s.strip()]
+CITIES = [
+    "Mumbai", "Navi Mumbai", "Thane", "Pune", "Nagpur", "Nashik", "Aurangabad", "Solapur", "Delhi", "New Delhi", "Noida",
+    "Gurgaon", "Gurugram", "Ghaziabad", "Faridabad", "Bengaluru", "Bangalore", "Mysuru", "Mysore", "Mangalore", "Hubli",
+    "Chennai", "Coimbatore", "Madurai", "Salem", "Tiruchirappalli", "Trichy", "Tirunelveli", "Erode", "Vellore",
+    "Hyderabad", "Visakhapatnam", "Vijayawada", "Kolkata", "Howrah", "Ahmedabad", "Surat", "Vadodara", "Rajkot", "Jaipur",
+    "Jodhpur", "Kota", "Lucknow", "Kanpur", "Agra", "Varanasi", "Meerut", "Bareilly", "Prayagraj", "Allahabad", "Patna",
+    "Ranchi", "Dhanbad", "Bhopal", "Indore", "Jabalpur", "Gwalior", "Raipur", "Chandigarh", "Ludhiana", "Amritsar",
+    "Guwahati", "Srinagar", "Kochi", "Thiruvananthapuram", "Kozhikode", "Thrissur", "Goa", "Panaji",
+]
+STATES = [
+    "Tamil Nadu", "Maharashtra", "Karnataka", "Kerala", "Telangana", "Andhra Pradesh", "Gujarat", "Rajasthan",
+    "Uttar Pradesh", "Madhya Pradesh", "West Bengal", "Bihar", "Punjab", "Haryana", "Odisha", "Assam", "Jharkhand",
+    "Chhattisgarh", "Uttarakhand", "Himachal Pradesh", "Goa", "Jammu and Kashmir", "India",
+]
+_CITY_RX = re.compile(r"(?<![A-Za-z])(" + "|".join(sorted((re.escape(c) for c in CITIES), key=len, reverse=True)) + r")(?![A-Za-z])", re.I)
+_STATE_EXACT = {x.lower() for x in STATES}
+_CITY_EXACT = {x.lower(): x for x in CITIES}
+
+ADDR_LABEL = re.compile(r"(?i)(?:full\s+|correct\s+|new\s+|delivery\s+)*(?:address|addr|முகவரி|पता)\s*[:：]")
+FIELD = re.compile(
+    r"(?is)^\s*(house(?:\s*(?:no\.?|number))?|flat(?:\s*(?:no\.?|number))?|door(?:\s*(?:no\.?|number))?|plot(?:\s*(?:no\.?|number))?|"
+    r"building|apartment|street|road|area|locality|colony|society|sector|city|town|state|district|landmark|"
+    r"pin\s*code|pincode|pin|zip)\s*[:：=]\s*(.*)$"
+)
+_HOUSE_KEYS = ("house", "flat", "door", "plot", "building", "apartment")
+LANDMARK_SUFFIX = re.compile(r"(?i)\s+(?:அருகில்|அருகே|பக்கத்தில்|ke paas|ke pass|ke nazdeek|के पास|के नज़दीक|के नजदीक)\s*$")
+REQUEST_LIKE = re.compile(
+    r"(?i)(please|kindly|thanks|thank you|update|confirm|correct (?:it|the)|kripya|krupya|dhanyavad|shukriya|कृपया|धन्यवाद|"
+    r"தயவுசெய்து|நன்றி|உறுதிப்படுத்த|சரிசெய்ய|புதுப்பி|சரியான|அல்ல|இல்லை|is wrong|not |galat|nahi|नहीं|गलत|it is|it's)"
+)
+
+
+def find_cities(text: str) -> tuple:
+    seen: list[str] = []
+    for m in _CITY_RX.finditer(text):
+        c = _CITY_EXACT.get(m.group(1).lower(), m.group(1))
+        if c not in seen:
+            seen.append(c)
+    return tuple(seen)
+
+
+def _split_parts(body: str) -> list[str]:
+    """Split on commas/semicolons and on sentence ends (but not after short abbreviations such as 'No.' or 'St.')."""
+    out: list[str] = []
+    for chunk in re.split(r"[,;]", body):
+        buf = ""
+        for tok in re.split(r"(?<=[.।!?])\s+", chunk):
+            if buf and re.search(r"(?i)\b(?:no|st|rd|dr|nr|opp|apt|flr|blk|ph)\.$", buf):
+                buf += " " + tok
+            else:
+                if buf:
+                    out.append(buf)
+                buf = tok
+        if buf:
+            out.append(buf)
+    return [x.strip(" .") for x in out if x.strip(" .")]
+
+
+def parse_address_ex(text: str) -> dict:
+    """Extract address fields from free text. Understands labelled fields ("House No: 24B", "City: Coimbatore")."""
+    t = text
+    t = re.sub(r"(?is)^.*?\baddress\s+(?:has\s+)?(?:changed\s+to|is)\s*[:\-]?\s*(?=\S)", "", t, count=1) \
+        if re.search(r"(?i)\baddress\s+(?:has\s+)?(?:changed\s+to|is)\b", t) else t
+    labels = list(ADDR_LABEL.finditer(t))
+    if labels:
+        t = t[labels[-1].end():]
+    pm = re.search(r"(?<!\d)\d{6}(?!\d)", t)
+    if pm and len(re.findall(r"\w+", t[pm.end():])) > 3 and not re.search(r"(?i)landmark|near|opp|அருகில்|के पास|ke paas", t[pm.end():]):
+        t = t[: pm.end()]
+    t = re.sub(r"\s*[–—-]\s*((?<!\d)\d{6}(?!\d))", r", \1", t)
+    res = {"line1": None, "landmark": None, "pincode": None, "house": None, "street": None, "city": None, "extra": False}
+    # drop lead-in sentences that carry neither digits nor a labelled field ("The address is wrong.")
+    segs = [x for x in re.split(r"[.।!?]\s+|[.।!?]$|\n", t) if x and x.strip()]
     body_parts: list[str] = []
     started = False
-    for s in segs:
-        if not started and not re.search(r"\d", s):
+    for sg in segs:
+        if not started and not (re.search(r"\d", sg) or FIELD.match(sg.split(",")[0])):
             continue
         started = True
-        body_parts.append(s.strip())
-    body = ". ".join(body_parts) if body_parts else ""
-    body = re.sub(r"(?i)^.*?\b(?:my |the |new )?address\s+(?:has\s+)?(?:changed\s+to|is|:)\s*[:\-]?\s*(?=\S*\d|\w+\s+\w)", "", body, count=1) if re.search(r"(?i)\baddress\s+(?:has\s+)?(?:changed\s+to|is)\b", body) else body
+        body_parts.append(sg.strip())
+    body = ". ".join(body_parts)
     body = re.sub(r"(?i)^(?:it is|it's|its|my address is|address is|the address is|new address is|full address)\s*[:\-]?\s+", "", body)
     body = re.sub(r"(?i)\s+landmark\s*[:\-]?\s+", ", landmark ", body)
     if not body:
-        return None, None, None
-    parts = [p.strip() for p in re.split(r"[,;]", body) if p.strip()]
-    line_parts: list[str] = []
-    landmark = pincode = None
-    for p in parts:
-        m = PIN_LABEL.match(p)
+        return res
+    house: list[str] = []
+    street: list[str] = []
+    free: list[str] = []
+    current = None
+    for part in _split_parts(body):
+        fm = FIELD.match(part)
+        if fm:
+            key = re.sub(r"\s+", " ", fm.group(1).lower())
+            val = fm.group(2).strip(" .")
+            if key.startswith(("city", "town")):
+                res["city"], current = val, None
+            elif key.startswith(("state", "district")):
+                res["extra"], current = True, None
+            elif key == "landmark":
+                res["landmark"], current = LANDMARK_SUFFIX.sub("", val).strip(" ."), None
+            elif key.startswith(("pin", "zip")):
+                d = re.sub(r"\D", "", val)
+                res["pincode"], current = (d or None), None
+            elif key.startswith(_HOUSE_KEYS):
+                house.append(val) if val else None
+                current = house
+            else:
+                street.append(val) if val else None
+                current = street
+            continue
+        m = PIN_LABEL.match(part)
         if m:
-            pincode = m.group(1)
+            res["pincode"], current = m.group(1), None
             continue
         matched = False
         for rx in LANDMARK_PATTERNS:
-            lm = rx.match(p)
+            lm = rx.match(part)
             if lm:
-                landmark = lm.group(1).strip(" .")
-                # pincode may trail the landmark clause: "near SBI ATM pincode 560038"
-                tail = re.search(r"(?i)\b(?:pin ?code|pin|பின்கோடு|पिनकोड)\s*[:\-]?\s*(\d{5,7})\s*$", landmark)
+                lmk = lm.group(1).strip(" .")
+                tail = re.search(r"(?i)\b(?:pin ?code|pin|பின்கோடு|पिनकोड)\s*[:\-]?\s*(\d{5,7})\s*$", lmk)
                 if tail:
-                    pincode = tail.group(1)
-                    landmark = landmark[: tail.start()].strip(" ,.")
-                matched = True
+                    res["pincode"] = tail.group(1)
+                    lmk = lmk[: tail.start()].strip(" ,.")
+                res["landmark"] = LANDMARK_SUFFIX.sub("", lmk).strip(" .")
+                matched, current = True, None
                 break
         if matched:
             continue
-        line_parts.append(p)
-    if not pincode:
+        low = part.lower()
+        if low in _STATE_EXACT:
+            res["extra"], current = True, None
+            continue
+        if low in _CITY_EXACT:
+            res["city"], current = _CITY_EXACT[low], None
+            continue
+        if not re.search(r"\d", part) and REQUEST_LIKE.search(part):
+            continue
+        (current if current is not None else free).append(part)
+    if not res["pincode"]:
         m = re.search(r"(?<!\d)(\d{6})(?!\d)", body)
         if m:
-            pincode = m.group(1)
-            line_parts = [re.sub(re.escape(pincode), "", lp).strip(" ,-") for lp in line_parts]
-            line_parts = [lp for lp in line_parts if lp]
-    line1 = ", ".join(line_parts).strip(" ,") or None
-    return line1, landmark, pincode
+            res["pincode"] = m.group(1)
+            strip = lambda xs: [y for y in (re.sub(re.escape(m.group(1)), "", x).strip(" ,-") for x in xs) if y]  # noqa: E731
+            house, street, free = strip(house), strip(street), strip(free)
+    if free or not (house or street):
+        res["line1"] = ", ".join([*house, *street, *free]).strip(" ,") or None
+    else:
+        res["house"] = ", ".join(house) or None
+        res["street"] = ", ".join(street) or None
+    return res
+
+
+def parse_address(text: str) -> tuple[str | None, str | None, str | None]:
+    """Extract (line1, landmark, pincode) from a free-text address message."""
+    r = parse_address_ex(text)
+    line1 = r["line1"] or ", ".join(x for x in (r["house"], r["street"]) if x) or None
+    return line1, r["landmark"], r["pincode"]
 
 
 def parse(text: str, today: date | None = None) -> Parsed:
@@ -404,8 +521,10 @@ def parse(text: str, today: date | None = None) -> Parsed:
     # an address needs more than a bare time expression; parse only when the message looks like one
     if p.bare_number:
         pass  # a pincode correction ("Sorry, 411021 hai") is not a new address
-    elif p.has_address_words or re.search(r"\d", t) and "," in t:
-        l1, lm, pin = parse_address(t)
-        p.addr_line1, p.addr_landmark, p.addr_pincode = l1, lm, pin
+    elif p.has_address_words or re.search(r"\d", t) and "," in t or FIELD.match(t.split(",")[0]):
+        r = parse_address_ex(t)
+        p.addr_line1, p.addr_landmark, p.addr_pincode = r["line1"], r["landmark"], r["pincode"]
+        p.addr_house, p.addr_street, p.addr_city, p.addr_extra = r["house"], r["street"], r["city"], r["extra"]
+        p.addr_cities = find_cities(t) if p.has_address else ()
     # a message that is a single comma-free sentence about time is never an address
     return p

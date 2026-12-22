@@ -153,3 +153,109 @@ async def test_inline_landmark_word(env):
     await say(env, cid, "yes")
     a = env.tms.writes_for("AWB1", "address")
     assert a and a[-1]["landmark"] == "park", a
+
+
+# ---- addresses sent in pieces, with field labels, with a different city (found by testing the deployed chat) --------
+async def _addr_chat(env, msgs, city="Mumbai"):
+    cid, _ = await env.start(reason=AD, city=city, lang="en")
+    out = []
+    for m in msgs:
+        out += await say(env, cid, m)
+    return out, env.tms.writes_for("AWB1", "address")
+
+
+async def test_labelled_fields_one_per_message(env):
+    out, w = await _addr_chat(env, ["House No: 24B", "Street: Lakshmi Nagar, 2nd Street", "Landmark: Murugan Temple",
+                                    "City: Coimbatore", "State: Tamil Nadu", "PIN Code: 641012", "YES"])
+    assert w and w[-1]["line1"] == "24B, Lakshmi Nagar, 2nd Street", w
+    assert w[-1]["landmark"] == "Murugan Temple" and w[-1]["pincode"] == "641012" and w[-1]["city"] == "Coimbatore", w
+
+
+async def test_customer_corrects_the_city_after_confirmation_prompt(env):
+    out, w = await _addr_chat(env, ["24B, Lakshmi Nagar, 2nd Street, near Murugan Temple, 641012",
+                                    "No, Mumbai is wrong. The city is Coimbatore, Tamil Nadu. PIN 641012", "YES"])
+    assert w and w[-1]["city"] == "Coimbatore" and w[-1]["pincode"] == "641012", w
+    assert "Mumbai" not in out[-2], out
+
+
+async def test_long_polite_message_with_labelled_address_is_cleaned(env):
+    msg = ("NO. Please update. Correct address: 24B, Lakshmi Nagar, 2nd Street, near Murugan Temple, Coimbatore, "
+           "Tamil Nadu - 641012. Please correct the address and confirm.")
+    out, w = await _addr_chat(env, ["Flat 1, Old Road, near Mall, 411001", msg, "YES"])
+    assert w and w[-1]["line1"] == "24B, Lakshmi Nagar, 2nd Street" and w[-1]["landmark"] == "Murugan Temple", w
+    assert w[-1]["city"] == "Coimbatore" and w[-1]["pincode"] == "641012", w
+    assert "Please" not in w[-1]["line1"] and "confirm" not in w[-1]["line1"].lower(), w
+
+
+async def test_tamil_landmark_suffix_is_not_doubled(env):
+    out, w = await _addr_chat(env, ["24B, Lakshmi Nagar, Landmark: Murugan Temple அருகில், Coimbatore, 641012", "YES"])
+    assert w and w[-1]["landmark"] == "Murugan Temple", w
+
+
+async def test_announcing_an_address_without_giving_it_asks_again(env):
+    out, w = await _addr_chat(env, ["வணக்கம், எனது முழு முகவரி:"])
+    assert w == [] and any("6" in x or "pin" in x.lower() or "பின்" in x for x in out), out
+
+
+async def test_english_field_labels_do_not_switch_a_tamil_conversation(env):
+    cid, _ = await env.start(reason=AD, lang="ta")
+    out = await say(env, cid, "House No: 24B")
+    assert re.search("[\u0b80-\u0bff]", " ".join(out)), out
+
+
+# ---- optional pincode lookup ---------------------------------------------------------------------------------------
+from app.pincode import PincodeLookup, city_matches  # noqa: E402
+
+
+async def _with_lookup(env, fn, msgs):
+    env.svc.agent.pin_lookup = fn
+    cid, _ = await env.start(reason=AD, city="Mumbai", lang="en")
+    out = []
+    for m in msgs:
+        out += await say(env, cid, m)
+    return out, env.tms.writes_for("AWB1", "address")
+
+
+async def test_city_comes_from_the_pincode_when_the_city_on_file_does_not_fit(env):
+    async def fake(pin):
+        return {"state": "Tamil Nadu", "district": "Coimbatore", "places": ["Peelamedu", "Lakshmi Mills"]}
+    out, w = await _with_lookup(env, fake, ["24B, Lakshmi Nagar, near Murugan Temple, 641012", "YES"])
+    assert "Coimbatore - 641012" in out[0] and w and w[-1]["city"] == "Coimbatore", (out, w)
+
+
+async def test_city_on_file_is_kept_when_it_fits_the_pincode(env):
+    async def fake(pin):
+        return {"state": "Maharashtra", "district": "Mumbai", "places": ["Andheri"]}
+    out, w = await _with_lookup(env, fake, ["Flat 1, Old Road, near Mall, 400053", "YES"])
+    assert w and w[-1]["city"] == "Mumbai", w
+
+
+async def test_a_city_the_customer_stated_beats_the_lookup(env):
+    async def fake(pin):
+        return {"state": "Tamil Nadu", "district": "Coimbatore", "places": []}
+    out, w = await _with_lookup(env, fake, ["24B, Lakshmi Nagar, near Murugan Temple, City: Pollachi, 642001", "YES"])
+    assert w and w[-1]["city"] == "Pollachi", w
+
+
+async def test_a_broken_or_slow_lookup_never_blocks_the_conversation(env):
+    async def boom(pin):
+        raise RuntimeError("down")
+    out, w = await _with_lookup(env, boom, ["24B, Lakshmi Nagar, near Murugan Temple, 641012", "YES"])
+    assert w and w[-1]["city"] == "Mumbai" and w[-1]["pincode"] == "641012", w
+
+
+async def test_pincode_lookup_parses_the_india_post_shape_and_fails_open():
+    import httpx
+
+    def handler(req):
+        if req.url.path.endswith("/641012"):
+            return httpx.Response(200, json=[{"Status": "Success", "PostOffice": [
+                {"Name": "Peelamedu", "District": "Coimbatore", "State": "Tamil Nadu", "Block": "Coimbatore North"}]}])
+        if req.url.path.endswith("/111111"):
+            return httpx.Response(200, json=[{"Status": "Error", "PostOffice": None}])
+        return httpx.Response(503)
+    lk = PincodeLookup("https://x.test/pincode", client=httpx.AsyncClient(transport=httpx.MockTransport(handler)))
+    info = await lk.info("641012")
+    assert info["state"] == "Tamil Nadu" and info["district"] == "Coimbatore" and city_matches("coimbatore", info)
+    assert await lk.info("111111") is None and await lk.info("123456") is None and await lk.info("12ab") is None
+    assert not city_matches("Mumbai", info)

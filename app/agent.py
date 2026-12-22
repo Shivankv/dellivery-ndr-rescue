@@ -6,6 +6,7 @@ the service should perform once the customer has confirmed. That keeps every TMS
 """
 from __future__ import annotations
 
+import asyncio
 import re
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
@@ -41,7 +42,7 @@ def initial_state(preferred_language: str | None, brand_cfg: BrandConfig, reason
         lang = brand_cfg.languages[0]
     return {
         "lang": lang, "stage": "open", "prompt": opening_key(reason), "day_offset": None, "slot": None,
-        "pending": None, "addr": {"line1": None, "landmark": None, "pincode": None}, "unclear": 0,
+        "pending": None, "addr": {"line1": None, "landmark": None, "pincode": None, "house": None, "street": None, "city": None}, "unclear": 0,
         "acked": False,
     }
 
@@ -55,8 +56,9 @@ def fmt_date(d: date) -> str:
 
 
 class Agent:
-    def __init__(self, llm: LLM | None = None):
+    def __init__(self, llm: LLM | None = None, pin_lookup=None):
         self.llm = llm
+        self.pin_lookup = pin_lookup      # optional async (pin) -> {"state","district","places"} | None
 
     # ---- opening ------------------------------------------------------------------------------
     def opening(self, ndr: dict, state: dict, brand_cfg: BrandConfig) -> str:
@@ -139,6 +141,9 @@ class Agent:
             new_info = p.has_when or p.rto or p.prepaid or p.has_address
             if p.yes and not p.no and not new_info:
                 return self._confirm(st, pend, brand_cfg, lang, turn)
+            if pend.get("action") == "address" and p.no and (p.addr_line1 or p.addr_house or p.addr_street):
+                # "No, the address is: <a whole new address>": drop the old landmark/city so they cannot leak into it
+                st["addr"].update(landmark=None, city=None, pincode=None)
             if p.no and not new_info and p.words <= 6:
                 st["pending"], st["stage"] = None, "open"
                 turn.replies = [render("changed", lang)]
@@ -221,6 +226,13 @@ class Agent:
             (p.has_address and in_address) or (p.bare_number and st["stage"] == "await_address")
         ):
             return await self._address(p, st, ndr, lang, check_pincode, turn)
+
+        # c2. "here is my full address:" with nothing after it -> ask for the missing pieces again
+        if cfg.allows("address") and p.has_address_words and not p.has_address and not p.has_when and not p.yes \
+                and (reason == "ADDRESS_ISSUE" or st["stage"] == "await_address"):
+            st["stage"], st["prompt"] = "await_address", "ask_address"
+            turn.replies = [render("ask_address", lang, missing=missing_text(lang, ["line1", "landmark", "pincode"]))]
+            return turn
 
         # d. new delivery slot
         if p.has_when and not (p.has_address and reason == "ADDRESS_ISSUE"):
@@ -329,6 +341,9 @@ class Agent:
     def _fragment(p: nlu.Parsed, st: dict) -> None:
         """Assign a free-text fragment to whichever address field is still missing."""
         a, text = st["addr"], p.text.strip(" .,")
+        if text.lower() in nlu._CITY_EXACT:
+            p.addr_city = nlu._CITY_EXACT[text.lower()]
+            return
         for rx in nlu.LANDMARK_PATTERNS:
             m = rx.match(text)
             if m:
@@ -346,10 +361,27 @@ class Agent:
 
     async def _address(self, p: nlu.Parsed, st: dict, ndr: dict, lang: str, check_pincode, turn: Turn) -> Turn:
         a = st["addr"]
+        for k in ("house", "street", "city"):
+            a.setdefault(k, None)
         if p.addr_line1 and (re.search(r"\d", p.addr_line1) or not a.get("line1")):
-            a["line1"] = p.addr_line1
+            a["line1"], a["house"], a["street"] = p.addr_line1, None, None
+        if p.addr_street and not a["house"] and a.get("line1") and not a["street"]:
+            a["house"] = a["line1"]          # "Flat 5" was given first, the street comes now
+        if p.addr_house:
+            a["house"] = p.addr_house
+        if p.addr_street:
+            a["street"] = p.addr_street
+        if a["house"] or a["street"]:
+            a["line1"] = ", ".join(x for x in (a["house"], a["street"]) if x)
         if p.addr_landmark:
             a["landmark"] = p.addr_landmark
+        known_city = ((ndr.get("address") or {}).get("city") or "").lower()
+        if p.addr_city:
+            a["city"] = p.addr_city
+        elif p.addr_cities:
+            other = [c for c in p.addr_cities if c.lower() != known_city]
+            if other:
+                a["city"] = other[-1]        # "Mumbai is wrong, it is Coimbatore" -> Coimbatore
         pin = p.addr_pincode or p.bare_number
         if pin:
             a["pincode"] = pin
@@ -374,6 +406,15 @@ class Agent:
                 turn.events.append(("pincode_rejected", {"why": "not_serviceable"}))
                 return turn
 
+        info = None
+        if pin and self.pin_lookup:
+            try:
+                info = await asyncio.wait_for(self.pin_lookup(pin), 3.5)
+            except Exception:
+                info = None   # lookup down or slow: carry on without it
+            if info:
+                turn.events.append(("pincode_checked", {"state": info.get("state"), "district": info.get("district")}))
+
         # 2. house number (a digit in line1), landmark and pincode are all required
         missing = []
         if not a.get("line1") or not re.search(r"\d", a["line1"]):
@@ -386,7 +427,13 @@ class Agent:
             turn.replies = [render("ask_address", lang, missing=missing_text(lang, missing))]
             return turn
 
-        city = (ndr.get("address") or {}).get("city") or ""
+        city = a.get("city") or (ndr.get("address") or {}).get("city") or ""
+        if not a.get("city") and info and info.get("district"):
+            # the customer named no city; if the city on file does not fit this pincode, use the pincode's own district
+            from .pincode import city_matches
+            if not city_matches(city, info):
+                city = info["district"]
+                turn.events.append(("city_from_pincode", {"city": city}))
         st["pending"] = {"action": "address", "line1": a["line1"], "landmark": a["landmark"], "city": city,
                          "pincode": a["pincode"]}
         st["stage"] = "confirm"

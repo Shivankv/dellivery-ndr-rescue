@@ -1,0 +1,62 @@
+"""Optional pincode -> (state, district) lookup, used only to avoid writing a WRONG city to the TMS.
+
+Safety rules: only the 6-digit pincode leaves the app (no customer data); short timeout; fail open (None) so the
+conversation never depends on this service; positive answers are cached.
+Default source: the free India Post data behind https://api.postalpincode.in/pincode/<pin> (override with PINCODE_LOOKUP_URL).
+"""
+from __future__ import annotations
+
+import logging
+import re
+
+import httpx
+
+log = logging.getLogger("pincode")
+
+
+class PincodeLookup:
+    def __init__(self, base_url: str = "https://api.postalpincode.in/pincode", timeout: float = 2.5, client: httpx.AsyncClient | None = None):
+        self.base_url = base_url.rstrip("/")
+        self.timeout = timeout
+        self._client = client
+        self._cache: dict[str, dict] = {}
+
+    async def info(self, pin: str) -> dict | None:
+        if not re.fullmatch(r"\d{6}", pin or ""):
+            return None
+        if pin in self._cache:
+            return self._cache[pin]
+        try:
+            client = self._client or httpx.AsyncClient(timeout=self.timeout)
+            try:
+                r = await client.get(f"{self.base_url}/{pin}", timeout=self.timeout)
+            finally:
+                if self._client is None:
+                    await client.aclose()
+            if r.status_code != 200:
+                return None
+            data = r.json()
+            first = data[0] if isinstance(data, list) and data else data
+            offices = (first or {}).get("PostOffice") or []
+            if not offices:
+                return None
+            out = {
+                "state": (offices[0].get("State") or "").strip() or None,
+                "district": (offices[0].get("District") or "").strip() or None,
+                "places": sorted({(o.get("Name") or "").strip() for o in offices if o.get("Name")}
+                                 | {(o.get("Block") or "").strip() for o in offices if o.get("Block")}),
+            }
+            self._cache[pin] = out
+            return out
+        except Exception as exc:  # network down, bad JSON, timeout: never block the conversation
+            log.info("pincode lookup unavailable: %s", type(exc).__name__)
+            return None
+
+
+def city_matches(city: str, info: dict) -> bool:
+    """Is the city we already hold plausibly the place this pincode belongs to?"""
+    c = (city or "").strip().lower()
+    if not c:
+        return False
+    names = [info.get("district") or ""] + list(info.get("places") or [])
+    return any(c in n.lower() or n.lower() in c for n in names if n)

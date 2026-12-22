@@ -38,6 +38,8 @@ class Settings:
     db_path: str = "ndr.db"
     # Behaviour
     eval_hooks_enabled: bool = False  # enables POST /api/eval/conversations...
+    pincode_lookup: bool = True       # optional pincode -> district lookup (fails open)
+    pincode_lookup_url: str = "https://api.postalpincode.in/pincode"
     demo_mode: bool = False           # use an in-memory fake TMS (no network)
     poll_enabled: bool = False
     poll_interval_s: int = 30
@@ -63,6 +65,8 @@ class Settings:
             rate_limit_per_min=int(_float("TMS_RATE_LIMIT_PER_MIN", cls.rate_limit_per_min)),
             db_path=os.getenv("DB_PATH", cls.db_path),
             eval_hooks_enabled=_eval_hooks_from_env(),
+            pincode_lookup=_bool("PINCODE_LOOKUP", True),
+            pincode_lookup_url=os.getenv("PINCODE_LOOKUP_URL", "https://api.postalpincode.in/pincode"),
             demo_mode=_bool("DEMO_MODE", False),
             poll_enabled=_bool("POLL_ENABLED", False),
             poll_interval_s=int(_float("POLL_INTERVAL_S", cls.poll_interval_s)),
