@@ -41,10 +41,21 @@ EN_TOKENS = {
 AMBIGUOUS_SHORT = {"yes", "ok", "okay", "correct", "stop", "no", "sure", "confirm", "thanks", "thank", "you", "yep", "yeah"}
 
 
+_ADDR_WORDS = re.compile(r"(?i)\b(?:road|rd|street|st|block|phase|stage|cross|nagar|layout|apartments?|apts?|flat|house|sector|colony|society|"
+                         r"lane|avenue|floor|tower|villa|residency|enclave|main)\b")
+
+
+def _looks_like_address(text: str) -> bool:
+    return bool(re.search(r"(?<!\d)\d{6}(?!\d)", text) and _ADDR_WORDS.search(text)) or \
+        bool(re.search(r"(?i)\b\d+(?:st|nd|rd|th)?\s+main\b|\bmain\s+(?:road|rd|street|st|cross|gate|bazaar)\b", text))
+
+
 def detect_language(text: str) -> str | None:
     """hi / ta / hinglish / en, or None when the message is too short or ambiguous to tell."""
-    if FIELD.match(text.strip()) and not re.search(f"[{TAM}{DEV}]", text):
+    if not re.search(f"[{TAM}{DEV}]", text) and FIELD.match(text.strip()):
         return None   # "House No: 24B" / "PIN Code: 641012" are address fields, not a choice of language
+    # "5th Main Road" / "Main Rd" is a street, not the Hindi word "main" (= I)
+    text = re.sub(r"(?i)\b\d+(?:st|nd|rd|th)?\s+main\b|\bmain\s+(?:road|rd|street|st|cross|gate|bazaar|block)\b", " ", text)
     if re.search(f"[{TAM}]", text):
         return "ta"
     if re.search(f"[{DEV}]", text):
@@ -406,6 +417,8 @@ def parse_address_ex(text: str) -> dict:
     if pm and len(re.findall(r"\w+", t[pm.end():])) > 3 and not re.search(r"(?i)landmark|near|opp|அருகில்|के पास|ke paas", t[pm.end():]):
         t = t[: pm.end()]
     t = re.sub(r"\s*[–—-]\s*((?<!\d)\d{6}(?!\d))", r", \1", t)
+    t = re.sub(r"(?i)(?<![\d])\b(?!(?:pin\s*code|pincode|pin|zip(?:\s*code)?|code|postal|पिनकोड|पिन|பின்கோடு|பின்)\b)([^\W\d_]+)\s+((?<!\d)\d{6}(?!\d))",
+               r"\1, \2", t)      # "Karnataka 560050" -> "Karnataka, 560050" (but keep "pincode 560050")
     res = {"line1": None, "landmark": None, "pincode": None, "house": None, "street": None, "city": None, "extra": False}
     # drop lead-in sentences that carry neither digits nor a labelled field ("The address is wrong.")
     segs = [x for x in re.split(r"[.।!?]\s+|[.।!?]$|\n", t) if x and x.strip()]

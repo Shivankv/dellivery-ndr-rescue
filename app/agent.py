@@ -139,7 +139,7 @@ class Agent:
         pend = st.get("pending")
         if pend:
             new_info = p.has_when or p.rto or p.prepaid or p.has_address
-            if p.yes and not p.no and not new_info:
+            if p.yes and not p.no and not new_info and not (nlu.is_chatter(p.text) and p.words > 3):
                 return self._confirm(st, pend, brand_cfg, lang, turn)
             if pend.get("action") == "address" and p.no and (p.addr_line1 or p.addr_house or p.addr_street):
                 # "No, the address is: <a whole new address>": drop the old landmark/city so they cannot leak into it
@@ -400,6 +400,8 @@ class Agent:
             a.setdefault(k, None)
         if p.addr_line1 and (re.search(r"\d", p.addr_line1) or not a.get("line1")):
             a["line1"], a["house"], a["street"] = p.addr_line1, None, None
+        if p.addr_line1 and p.addr_pincode and not p.addr_landmark and (a.get("landmark") or a.get("pincode")):
+            a["landmark"] = None             # a whole new address: the old landmark belongs to the old one, so ask again
         if p.addr_street and not a["house"] and a.get("line1") and not a["street"]:
             a["house"] = a["line1"]          # "Flat 5" was given first, the street comes now
         if p.addr_house:

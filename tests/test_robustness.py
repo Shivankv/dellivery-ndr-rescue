@@ -306,3 +306,30 @@ async def test_readback_works_in_hindi(env):
     await say(env, cid, "मकान नंबर 12, गांधी नगर, मंदिर के पास, 560050")
     out = await say(env, cid, "मेरा पिनकोड क्या है?")
     assert any("पिनकोड: 560050" in x for x in out), out
+
+
+# ---- found in the second live session ------------------------------------------------------------------------------
+async def test_english_address_with_main_road_keeps_the_conversation_in_english(env):
+    cid, _ = await env.start(reason=AD, lang="en")
+    out = await say(env, cid, "Flat 302, House No. 18, Green Valley Apartments, 5th Main Road, Near Agara Lake, HSR Layout, Bengaluru, Karnataka - 560102")
+    assert out and not any("kripya" in x.lower() or "shukriya" in x.lower() for x in out), out
+
+
+async def test_a_yes_that_carries_a_question_does_not_confirm(env):
+    cid, _ = await env.start(reason=AD, lang="en")
+    await say(env, cid, "Flat 302, Green Valley, 5th Main Road, near Agara Lake, 560050")
+    out = await say(env, cid, "Yes, pehle konsa address save kiya tha?")
+    assert env.tms.writes_for("AWB1", "address") == [] and any("YES" in x for x in out), out
+    await say(env, cid, "Yes")
+    assert len(env.tms.writes_for("AWB1", "address")) == 1
+
+
+async def test_a_new_full_address_does_not_inherit_the_old_landmark(env):
+    out, w = await _addr_chat(env, ["Flat 302, Green Valley, 5th Main Road, near Agara Lake, 560050",
+                                    "1650/51, 16th Main Rd, 2nd Block, Banashankari, Karnataka 560050"])
+    assert w == [] and "Agara Lake" not in out[-1] and "landmark" in out[-1].lower(), out
+
+
+async def test_state_glued_to_the_pincode_stays_out_of_the_address_line(env):
+    out, w = await _addr_chat(env, ["1650/51, 16th Main Rd, 2nd Block, Banashankari, Karnataka 560050, near Metro Station", "YES"])
+    assert w and "Karnataka" not in w[-1]["line1"] and w[-1]["pincode"] == "560050", w
