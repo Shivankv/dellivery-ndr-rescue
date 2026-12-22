@@ -38,6 +38,9 @@ EN_TOKENS = {
     "this", "that", "with", "for", "of", "in", "on", "missed", "call", "travelling", "sorry", "after", "today",
     "no", "what", "good", "phone", "recommend", "cricket", "score", "people", "useless", "time", "link",
 }
+# English words that Hindi/Tamil speakers use inside their own sentences: on their own they say nothing about the language
+LOANWORDS = {"landmark", "address", "pincode", "pin", "code", "flat", "house", "plot", "road", "street", "ok", "okay", "cancel", "pay",
+             "online", "upi", "cash", "delivery", "order", "time", "date", "slot", "sms", "otp", "number", "phone", "call", "whatsapp"}
 AMBIGUOUS_SHORT = {"yes", "ok", "okay", "correct", "stop", "no", "sure", "confirm", "thanks", "thank", "you", "yep", "yeah"}
 
 
@@ -68,7 +71,7 @@ def detect_language(text: str) -> str | None:
         strong = [t for t in toks if t in HINGLISH_TOKENS and t not in {"do", "to", "a", "me", "pay", "no", "ok", "kar", "le", "ek", "log"}]
         if strong:
             return "hinglish"
-    if all(t in AMBIGUOUS_SHORT for t in toks):
+    if all(t in AMBIGUOUS_SHORT or t in LOANWORDS for t in toks):
         return None
     if any(t in EN_TOKENS for t in toks):
         return "en"
@@ -193,9 +196,8 @@ ADDRESS_WORDS = re.compile(
 LANDMARK_PATTERNS = [
     re.compile(r"(?i)^((?:behind|next to|beside|adjacent to|close to|in front of|across from|back ?side of|above|below)\s+.+)$"),
     re.compile(r"(?i)^(?:near|nearby|opp(?:osite)?\.?|landmark)\s*[:\-]?\s*(.+)$"),
-    re.compile(rf"(?i)^(.+?)\s+(?:ke paas|ke pass|ke nazdeek|ke samne|ke saamne|के पास|के नज़दीक|के नजदीक|के सामने)"
-               rf"(?:\s+(?:aata|aati|aate|ata|ati|hai|hain|hein|he|h|hi|hoon|hu|wala|wali|tha|thi|hota|hoti|है|हैं|आता|आती))*\s*$"),
-    re.compile(rf"^(.+?)\s+(?:அருகில்|பக்கத்தில்|அருகே)$"),
+    re.compile(rf"(?i)^(.+?)\s+(?:ke paas|ke pass|ke nazdeek|ke samne|ke saamne|के पास|के नज़दीक|के नजदीक|के सामने)(?:\s+\S+){{0,5}}\s*$"),
+    re.compile(rf"^(.+?)\s+(?:அருகில்|பக்கத்தில்|அருகே)(?:\s+\S+){{0,5}}\s*$"),
     re.compile(rf"^(?:लैंडमार्क|लैंडमार्क:|அடையாளம்)\s*[:\-]?\s*(.+)$"),
     re.compile(r"(?i)^landmark (.+)$"),
 ]

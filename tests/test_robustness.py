@@ -360,3 +360,23 @@ async def test_plain_no_to_the_address_request_still_offers_the_return(env):
     cid, _ = await env.start(reason=AD, lang="en")
     out = await say(env, cid, "No")
     assert any("seller" in x.lower() for x in out), out          # unchanged: a clear NO is still a decline
+
+
+# ---- found in the fourth live session --------------------------------------------------------------------------------
+async def test_a_bare_loanword_keeps_the_conversation_language(env):
+    cid, _ = await env.start(reason=AD, lang="hi")
+    await say(env, cid, "1650/51, 16th Main Rd, 2nd Block, Banashankari, Bengaluru, Karnataka 560050")
+    out = await say(env, cid, "Landmark?")
+    assert any("लैंडमार्क" in x for x in out) and not any("A landmark is" in x for x in out), out
+
+
+async def test_only_the_landmark_sentence_is_saved(env):
+    out, w = await _addr_chat(env, ["1650/51, 16th Main Rd, 2nd Block, Banashankari, Karnataka 560050",
+                                    "TOh pehle hi hindi mein samjha dete. Shri Brahmachaitanya Mandir ke paas aata hain mera ghar", "YES"])
+    assert w and w[-1]["landmark"] == "Shri Brahmachaitanya Mandir", w
+    assert not any("TOh pehle" in x for x in out), out
+
+
+async def test_landmark_phrase_followed_by_a_few_words(env):
+    out, w = await _addr_chat(env, ["Flat 5, Rose Villa, 411021", "Hanuman Mandir ke paas hai mera ghar", "YES"])
+    assert w and w[-1]["landmark"] == "Hanuman Mandir", w

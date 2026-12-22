@@ -389,13 +389,23 @@ class Agent:
     def _fragment(p: nlu.Parsed, st: dict) -> None:
         """Assign a free-text fragment to whichever address field is still missing."""
         a, text = st["addr"], p.text.strip(" .,")
+        # several sentences ("TOh pehle hi hindi mein samjha dete. <landmark> ke paas ..."): use the sentence that holds the landmark
+        sentences = [x.strip(" .,!?।") for x in re.split(r"(?<=[.!?।])\s+", p.text) if x.strip(" .,!?।")]
+        if len(sentences) > 1:
+            for sent in reversed(sentences):
+                for rx in nlu.LANDMARK_PATTERNS:
+                    m = rx.match(sent)
+                    if m:
+                        p.addr_landmark = nlu._LM_SUFFIX_TAMIL.sub("", nlu.LANDMARK_SUFFIX.sub("", m.group(1).strip(" ."))).strip(" .")
+                        return
+            text = next((x for x in reversed(sentences) if not nlu.is_chatter(x)), sentences[-1])
         if text.lower() in nlu._CITY_EXACT:
             p.addr_city = nlu._CITY_EXACT[text.lower()]
             return
         for rx in nlu.LANDMARK_PATTERNS:
             m = rx.match(text)
             if m:
-                p.addr_landmark = m.group(1).strip(" .")
+                p.addr_landmark = nlu._LM_SUFFIX_TAMIL.sub("", nlu.LANDMARK_SUFFIX.sub("", m.group(1).strip(" .")))
                 return
         has_house = bool(a.get("line1") and re.search(r"\d", a["line1"]))
         if re.search(r"\d", text) and not has_house:
