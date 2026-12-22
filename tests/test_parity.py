@@ -160,3 +160,16 @@ async def test_stop_in_every_language(env, lang):
     await say(env, cid, CONFUSED[lang])            # settles the chat language (a bare STOP keeps it)
     out = await say(env, cid, word)
     assert out and out[0] == render("opt_out_ack", lang), out
+
+
+COD_PHRASE = {"en": "actually I need to change back to pay on delivery", "hinglish": "delivery ke time paise dunga, wapas badal do",
+              "hi": "डिलीवरी पर भुगतान करूँगा, वापस बदल दीजिए", "ta": "டெலிவரியின் போது பணம் செலுத்துகிறேன், மீண்டும் மாற்றுங்கள்"}
+
+
+@pytest.mark.parametrize("lang", LANGS)
+async def test_back_to_pay_on_delivery_without_the_word_cash(env, lang):
+    cid, _ = await env.start(reason=CO, lang=lang)
+    await say(env, cid, "pay by UPI"); await say(env, cid, "yes")
+    assert env.tms.writes_for("AWB1", "payment-mode")
+    out = await say(env, cid, COD_PHRASE[lang])
+    assert out and out[0].startswith(render("cod_back", lang)), out
