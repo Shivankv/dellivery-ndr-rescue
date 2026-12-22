@@ -101,6 +101,18 @@ T: dict[str, dict[str, str]] = {
         "hinglish": "Mere paas landmark yeh likha hai: {landmark}.",
         "ta": "நான் குறித்து வைத்துள்ள அடையாளக் குறிப்பு: {landmark}.",
     },
+    "sorry_confused": {
+        "en": "Sorry for the confusion.",
+        "hi": "भ्रम के लिए क्षमा करें।",
+        "hinglish": "Confusion ke liye maaf kijiye.",
+        "ta": "குழப்பத்திற்கு மன்னிக்கவும்.",
+    },
+    "rephrase": {
+        "en": "Sorry for the confusion. I help with failed deliveries: I can book a new delivery slot, update your address or arrange online payment. Which one would you like?",
+        "hi": "भ्रम के लिए क्षमा करें। मैं असफल डिलीवरी में मदद करता हूँ: नई डिलीवरी का समय तय करना, पता अपडेट करना या ऑनलाइन भुगतान। आप कौन सा चाहेंगे?",
+        "hinglish": "Confusion ke liye maaf kijiye. Main failed delivery mein madad karta hoon: nayi delivery ka time, address update ya online payment. Aap kaun sa chahenge?",
+        "ta": "குழப்பத்திற்கு மன்னிக்கவும். தோல்வியடைந்த டெலிவரிக்கு உதவுகிறேன்: புதிய டெலிவரி நேரம், முகவரி புதுப்பிப்பு அல்லது ஆன்லைன் கட்டணம். எதை விரும்புகிறீர்கள்?",
+    },
     "explain_landmark": {
         "en": "A landmark is a well-known place near your home, such as a temple, mall, school, bank or ATM. For example: near City Mall.",
         "hi": "लैंडमार्क आपके घर के पास की कोई जानी-पहचानी जगह होती है, जैसे मंदिर, मॉल, स्कूल, बैंक या एटीएम। उदाहरण: सिटी मॉल के पास।",

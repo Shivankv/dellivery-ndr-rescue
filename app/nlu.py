@@ -203,6 +203,13 @@ PIN_LABEL = re.compile(rf"(?i)^(?:pincode|pin code|pin|zip|पिनकोड|�
 LEADIN_SPLIT = re.compile(r"[.:।!?]\s+|[.:।!?]$")
 
 
+CONFUSED = re.compile(
+    r"(?i)\b(?:don'?t|do not|didn'?t|did not|can'?t|cannot|couldn'?t)\s+(?:really\s+)?(?:understand|get (?:it|this|that))\b|"
+    r"\bnot (?:clear|understood)\b|\bwhat do you mean\b|\bconfus(?:ed|ing)\b|\bi'?m lost\b|"
+    r"\b(?:samjh?a|samjh?i|samjhe|samajh|samjha)\s+(?:nahi|nahin|nhi|nai)\b|\b(?:nahi|nahin|nhi)\s+(?:samjh?a|samjh?i|samajh)\b|\bmatlab kya\b|"
+    r"समझ\s*(?:में)?\s*नहीं|समझा नहीं|समझी नहीं|कुछ समझ|புரியவில்லை|புரியல|புரியலை|என்ன அர்த்தம்")
+
+
 @dataclass
 class Parsed:
     text: str
@@ -225,6 +232,7 @@ class Parsed:
     addr_city: str | None = None        # from "City: Coimbatore"
     addr_cities: tuple = ()             # known cities mentioned anywhere in the message
     addr_extra: bool = False            # an address field we note but do not store ("State: Tamil Nadu")
+    confused: bool = False
     has_address_words: bool = False
     bare_number: str | None = None
     words: int = 0
@@ -511,6 +519,7 @@ def parse_address(text: str) -> tuple[str | None, str | None, str | None]:
 def parse(text: str, today: date | None = None) -> Parsed:
     t = (text or "").strip()
     p = Parsed(text=t)
+    p.confused = bool(CONFUSED.search(t))
     p.words = len(t.split())
     p.lang = detect_language(t)
     p.opt_out = bool(STOP_STRICT.match(t) and not re.match(r"(?i)^\W*(रद्द|ரத்து)\W*$", t)) or bool(OPT_OUT_LOOSE.search(t))

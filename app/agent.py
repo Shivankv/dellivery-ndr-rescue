@@ -135,6 +135,19 @@ class Agent:
             turn.needs_ops = True
             return turn
 
+        # 0. a confused customer gets the question again in simple words - never a cancellation or a write
+        if p.confused and not (p.has_when or p.has_address or p.rto or p.prepaid or p.opt_out):
+            sorry = render("sorry_confused", lang)
+            if st.get("pending"):
+                turn.replies = [sorry, render("ask_confirm", lang)]
+            elif st["stage"] == "await_address":
+                turn = await self._address(p, st, ndr, lang, check_pincode, turn)
+                turn.replies = [sorry, *turn.replies]
+            else:
+                turn.replies = [render("rephrase", lang)]
+            turn.events.append(("intent", {"intent": "confused"}))
+            return turn
+
         # 1. confirmation step
         pend = st.get("pending")
         if pend:

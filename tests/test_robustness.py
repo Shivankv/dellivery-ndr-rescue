@@ -333,3 +333,30 @@ async def test_a_new_full_address_does_not_inherit_the_old_landmark(env):
 async def test_state_glued_to_the_pincode_stays_out_of_the_address_line(env):
     out, w = await _addr_chat(env, ["1650/51, 16th Main Rd, 2nd Block, Banashankari, Karnataka 560050, near Metro Station", "YES"])
     assert w and "Karnataka" not in w[-1]["line1"] and w[-1]["pincode"] == "560050", w
+
+
+# ---- found in the third live session: a confused customer must not be offered a cancellation -----------------------
+@pytest.mark.parametrize("msg", ["Main Samjha nahin", "I don't understand", "samajh nahi aaya", "समझ नहीं आया", "புரியவில்லை", "what do you mean?"])
+async def test_a_confused_customer_is_never_offered_a_return(env, msg):
+    cid, _ = await env.start(reason=AD, lang="en")
+    out = await say(env, cid, "Flat 302, Green Valley, 5th Main Road, 560050")      # landmark still missing
+    out = await say(env, cid, msg)
+    joined = " ".join(out).lower()
+    assert env.tms.writes_for("AWB1") == [], out
+    assert not any(w in joined for w in ("seller", "wapas", "cancel", "विक्रेता", "ரத்து")), out
+    assert out, "the bot must answer a confused customer"
+
+
+async def test_confusion_while_confirming_repeats_the_confirmation_not_a_cancel(env):
+    cid, _ = await env.start(reason=AD, lang="hinglish")
+    await say(env, cid, "Flat 302, Green Valley, near Agara Lake, 560050")
+    out = await say(env, cid, "Main Samjha nahin")
+    assert env.tms.writes_for("AWB1") == [] and any("YES" in x for x in out) and not any("seller" in x.lower() for x in out), out
+    await say(env, cid, "haan")
+    assert len(env.tms.writes_for("AWB1", "address")) == 1
+
+
+async def test_plain_no_to_the_address_request_still_offers_the_return(env):
+    cid, _ = await env.start(reason=AD, lang="en")
+    out = await say(env, cid, "No")
+    assert any("seller" in x.lower() for x in out), out          # unchanged: a clear NO is still a decline
