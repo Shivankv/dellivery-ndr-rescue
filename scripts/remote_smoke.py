@@ -10,6 +10,7 @@ call the deployed app's /api/eval/... hooks, then read the shipment back from th
 import os
 import sys
 import time
+from datetime import datetime, timedelta, timezone
 
 import httpx
 
@@ -32,7 +33,12 @@ SCENARIOS = [
     ("COD_NOT_READY", "ta", ["பணம் இல்லை. ஆன்லைனில் செலுத்தலாமா?", "ஆம், சரி"]),
     ("CUSTOMER_REFUSED", "en", ["I never ordered this. Cancel it.", "Yes, correct"]),
     ("CUSTOMER_NOT_REACHABLE", "en", ["STOP"]),
+    # 7: the customer changes their mind AFTER the "Done!" message; expect the TMS to end on the NEW date (see CHANGE_TO below)
+    ("CUSTOMER_NOT_REACHABLE", "en", ["Tomorrow afternoon please", "Yes", "__CHANGE__", "Yes"]),
 ]
+_ist = datetime.now(timezone(timedelta(hours=5, minutes=30))).date()
+CHANGE_TO = next(_ist + timedelta(days=d) for d in (2, 3, 1) if (_ist + timedelta(days=d)).weekday() != 6)
+SCENARIOS[-1][2][2] = f"Actually can you make it {CHANGE_TO.day} {CHANGE_TO.strftime('%b')} evening?"
 
 
 def get_shipment(awb, tries=6):
@@ -67,3 +73,6 @@ for n, (reason, lang, turns) in enumerate(SCENARIOS, 1):
     sh = get_shipment(awb)
     print("TMS:", {k: sh.get(k) for k in ("status", "payment_mode", "next_attempt", "opted_out")}, "| address:", sh.get("address"))
     print("timeline:", [e.get("event") for e in sh.get("timeline", [])])
+    if n == 7:
+        ok = (sh.get("next_attempt") or {}).get("date") == CHANGE_TO.isoformat()
+        print("CHANGE OF MIND:", "PASS" if ok else f"CHECK: expected next_attempt {CHANGE_TO.isoformat()} evening")

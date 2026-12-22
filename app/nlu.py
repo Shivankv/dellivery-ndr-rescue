@@ -203,6 +203,57 @@ class Parsed:
         return bool(self.addr_line1 or self.addr_landmark or self.addr_pincode)
 
 
+_MONTH_NAMES = {
+    "jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6, "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12,
+    "दिसंबर": 12, "दिसम्बर": 12, "जनवरी": 1, "disambar": 12, "janvari": 1, "டிசம்பர்": 12, "ஜனவரி": 1,
+}
+_MONTH_RX = (r"(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|"
+             r"nov(?:ember)?|dec(?:ember)?|disambar|janvari|दिसंबर|दिसम्बर|जनवरी|டிசம்பர்|ஜனவரி)")
+_DATE_DM = re.compile(r"(?i)(?<!\d)(\d{1,2})(?:st|nd|rd|th)?\s*(?:of\s+)?,?\s*" + _MONTH_RX + r"(?![a-z])")
+_DATE_MD = re.compile(r"(?i)(?<![a-z])" + _MONTH_RX + r"\s*,?\s*(\d{1,2})(?:st|nd|rd|th)?(?!\d)")
+_DATE_SLASH = re.compile(r"(?<![\d/.\-])(\d{1,2})\s*[/\-.]\s*(\d{1,2})(?:\s*[/\-.]\s*\d{2,4})?(?![\d/]|\s*(?:am|pm|baje|बजे))", re.I)
+# a bare day of the month needs an ordinal suffix or "tarikh" (so "Flat 302" or "12th Main" are not dates)
+_DATE_DAYONLY = re.compile(
+    r"(?i)(?<!\d)(\d{1,2})(?:(?:st|nd|rd|th)\b(?!\s*(?:main|cross|floor|flr|block|road|rd|sector|phase|street|st\b|stage|avenue|ave|lane|gate|ward))"
+    r"|\s*(?:तारीख|tarikh|tareekh|தேதி))")
+
+
+def parse_calendar_date(text: str, today: date | None) -> int | None:
+    """'25th Dec', 'Dec 25', '25/12', 'on the 25th', '25 तारीख' -> days from today (None if no explicit date)."""
+    if today is None:
+        return None
+    day = month = None
+    m = _DATE_DM.search(text)
+    if m:
+        day, month = int(m.group(1)), _MONTH_NAMES[m.group(2).lower()[:3]] if m.group(2).isascii() else _MONTH_NAMES[m.group(2)]
+    else:
+        m = _DATE_MD.search(text)
+        if m:
+            month = _MONTH_NAMES[m.group(1).lower()[:3]] if m.group(1).isascii() else _MONTH_NAMES[m.group(1)]
+            day = int(m.group(2))
+        else:
+            m = _DATE_SLASH.search(text)
+            if m and 1 <= int(m.group(1)) <= 31 and 1 <= int(m.group(2)) <= 12:
+                day, month = int(m.group(1)), int(m.group(2))     # Indian order: day/month
+            else:
+                m = _DATE_DAYONLY.search(text)
+                if m:
+                    day = int(m.group(1))
+                    month = today.month if day >= today.day else (today.month % 12) + 1
+    if not day or not month:
+        return None
+    year = today.year
+    try:
+        target = date(year, month, day)
+        if (today - target).days > 180:
+            target = date(year + 1, month, day)
+        elif (target - today).days > 185:
+            target = date(year - 1, month, day)
+    except ValueError:
+        return None
+    return (target - today).days
+
+
 def parse_day_offset(text: str, today: date | None = None) -> tuple[int | None, int | None]:
     """Return (day_offset, weekday). day_offset is relative to today; weekday set when a weekday was named."""
     if DAY_AFTER.search(text):
@@ -214,6 +265,9 @@ def parse_day_offset(text: str, today: date | None = None) -> tuple[int | None, 
     m = DAYS_AHEAD.search(text)
     if m:
         return int(m.group(1) or m.group(2)), None
+    cal = parse_calendar_date(text, today)
+    if cal is not None:
+        return cal, None
     low = text.lower()
     for name, idx in WEEKDAYS.items():
         pat = _w(re.escape(name)) if name.isascii() else re.escape(name)

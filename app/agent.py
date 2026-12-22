@@ -112,11 +112,23 @@ class Agent:
             turn.events.append(("intent", {"intent": "abuse"}))
             return turn
         if stage == "resolved":
-            if not st.get("acked") and (p.yes or p.no or p.words <= 6):
-                st["acked"] = True
-                turn.replies = [render("already_done", lang)]
-            turn.events.append(("message_after_resolution", {}))
-            return turn
+            last = conv.get("outcome")
+            changes = (last in ("reattempt_scheduled", "address_updated") and (p.has_when or p.rto or p.has_address)) or \
+                      (last == "switched_prepaid" and p.rto)
+            if changes and not (p.yes and not p.has_when):
+                # the customer changed their mind after we had written to the TMS: reopen and run the normal flow
+                # (confirm first, then write again with a new idempotency revision)
+                st["stage"], st["pending"], st["acked"] = "open", None, False
+                st["rev"] = int(st.get("rev", 0)) + 1
+                stage = "open"
+                turn.status = "open"
+                turn.events.append(("reopened", {"after": last}))
+            else:
+                if not st.get("acked") and (p.yes or p.no or p.words <= 6):
+                    st["acked"] = True
+                    turn.replies = [render("already_done", lang)]
+                turn.events.append(("message_after_resolution", {}))
+                return turn
         if stage == "handoff":
             turn.needs_ops = True
             return turn

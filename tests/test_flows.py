@@ -221,3 +221,26 @@ async def test_tms_outage_hands_over_and_later_retry_is_safe():
     assert (await svc.tick())["writes_retried"] == 1
     assert mock.state.hits["writes_applied"] == 1
     assert (await svc.tick())["writes_retried"] == 0                              # nothing left to retry
+
+
+async def test_customer_changes_mind_after_confirmation(env):
+    cid, _ = await env.start()
+    await say(env, cid, "tomorrow afternoon", "yes")
+    assert [w["date"] for w in env.tms.writes_for("AWB1", "reattempt")] == ["2026-12-22"]
+    r = await say(env, cid, "Actually can you make it 23rd Dec?")             # after the "Done!" message: must still answer
+    assert r and "Reply YES" in r[0] and "23 Dec" in r[0]
+    assert len(env.tms.writes_for("AWB1", "reattempt")) == 1                  # not written until confirmed
+    await say(env, cid, "yes")
+    assert [w["date"] for w in env.tms.writes_for("AWB1", "reattempt")] == ["2026-12-22", "2026-12-23"]
+    await say(env, cid, "sorry, back to tomorrow please", "yes")              # going back to the first choice is a NEW write
+    assert [w["date"] for w in env.tms.writes_for("AWB1", "reattempt")] == ["2026-12-22", "2026-12-23", "2026-12-22"]
+    await say(env, cid, "yes")                                                # a repeated YES still never re-books
+    assert len(env.tms.writes_for("AWB1", "reattempt")) == 3
+
+
+async def test_rto_is_final_and_does_not_reopen(env):
+    cid, _ = await env.start(reason="CUSTOMER_REFUSED")
+    await say(env, cid, "I never ordered this", "yes")
+    assert len(env.tms.writes_for("AWB1", "rto")) == 1
+    await say(env, cid, "ok deliver tomorrow then")
+    assert env.tms.writes_for("AWB1", "reattempt") == []

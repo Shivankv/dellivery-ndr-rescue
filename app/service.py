@@ -26,7 +26,10 @@ TERMINAL = ("resolved", "closed", "opted_out", "handoff")
 def idem_key(conv: dict, action: str, payload: dict) -> str:
     """Deterministic: the same NDR + action + payload always yields the same key, so a retry (or a second
     process, or a restart) can never create a second booking at the TMS."""
-    base = f"{conv.get('ndr_id') or ''}|{conv['awb']}|{action}|{json.dumps(payload, sort_keys=True, ensure_ascii=False)}"
+    # "rev" is bumped when a customer changes their mind after a write, so going back to an earlier choice
+    # (Wed -> Fri -> Wed) is a new instruction at the TMS and not mistaken for a duplicate of the first one.
+    rev = int((conv.get("state") or {}).get("rev", 0))
+    base = f"{conv.get('ndr_id') or ''}|{conv['awb']}|{action}|{json.dumps(payload, sort_keys=True, ensure_ascii=False)}|r{rev}"
     return "ndr-" + hashlib.sha256(base.encode()).hexdigest()[:40]
 
 

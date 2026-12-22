@@ -82,3 +82,21 @@ def test_all_300_samples_first_turn_intents():
             assert p.rto, c
         elif a == "prepaid":
             assert p.prepaid, c
+
+
+def test_explicit_calendar_dates():
+    from datetime import date
+    today = date(2026, 12, 22)
+    cases = {
+        "Actually can you make it 25th Dec?": 3, "25 december afternoon": 3, "Dec 24 evening": 2, "24/12 shaam": 2,
+        "on the 25th please": 3, "24 तारीख को शाम": 2, "24 दिसंबर शाम": 2, "2 jan morning": 11,
+    }
+    for text, off in cases.items():
+        assert nlu.parse(text, today).day_offset == off, text
+
+
+def test_addresses_and_pincodes_are_not_dates():
+    from datetime import date
+    today = date(2026, 12, 22)
+    for text in ["Flat 302, 12th Main, Sector 21", "pincode 411021", "108, Civil Lines, 3rd Cross", "Sorry, 411021 hai"]:
+        assert nlu.parse(text, today).day_offset is None, text
