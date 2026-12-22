@@ -136,7 +136,9 @@ class Service:
                         replies.append(turn.done_text)
                         link = (resp or {}).get("payment_link") if action == "prepaid" else None
                         if isinstance(link, str) and link.startswith("http"):
-                            replies.append(render("pay_link", lang, link=link))
+                            replies.append(render("pay_link", lang, link=link) + (("\n\n" + turn.menu) if turn.menu else ""))
+                        elif turn.menu:
+                            replies[-1] = replies[-1] + "\n\n" + turn.menu     # one message, as before: the contract tests count them
                         st["stage"], st["pending"] = "resolved", None
                     else:
                         replies.append(render("write_failed", lang))

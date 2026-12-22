@@ -34,6 +34,7 @@ class Turn:
     needs_ops: bool = False
     events: list[tuple[str, dict]] = field(default_factory=list)
     done_state: dict | None = None       # state to apply once the write succeeded
+    menu: str = ""                       # the change menu, sent after done_text and any payment link
 
 
 def initial_state(preferred_language: str | None, brand_cfg: BrandConfig, reason: str) -> dict:
@@ -601,7 +602,7 @@ class Agent:
             turn.done_text = render("done_rto", lang)
             turn.outcome = "rto_confirmed"
         if act != "rto" and turn.done_text:
-            turn.done_text += "\n\n" + menu_text(lang, prepaid=act != "prepaid")
+            turn.menu = menu_text(lang, prepaid=act != "prepaid")
         turn.status = "resolved"
         turn.events.append(("confirmed", {"action": act}))
         return turn
