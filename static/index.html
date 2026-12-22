@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dellivery NDR Rescue: Ops console</title>
+<style>
+:root{--bg:#f4f5f8;--card:#fff;--ink:#14182b;--mute:#667;--line:#e3e5ec;--acc:#4f56e6;--ok:#1a8f4c;--warn:#c77a00;--bad:#c4372b}
+*{box-sizing:border-box}body{margin:0;font:14px/1.4 system-ui,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;align-items:center;gap:12px;padding:10px 16px;background:#14182b;color:#fff}
+header h1{font-size:16px;margin:0;flex:1}header button{background:#2b3050;color:#fff;border:0;padding:6px 10px;border-radius:6px;cursor:pointer}
+#metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;padding:10px 16px}
+.m{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:8px 10px}.m b{display:block;font-size:20px}.m span{color:var(--mute);font-size:12px}
+main{display:grid;grid-template-columns:minmax(360px,42%) 1fr;gap:10px;padding:0 16px 16px;height:calc(100vh - 170px)}
+.pane{background:var(--card);border:1px solid var(--line);border-radius:8px;display:flex;flex-direction:column;min-height:0}
+.filters{display:flex;flex-wrap:wrap;gap:6px;padding:8px;border-bottom:1px solid var(--line)}
+.filters select,.filters input{padding:5px;border:1px solid var(--line);border-radius:6px;font:inherit}
+#list{overflow:auto;flex:1}.row{padding:8px 10px;border-bottom:1px solid var(--line);cursor:pointer;display:grid;grid-template-columns:1fr auto;gap:2px}
+.row:hover,.row.sel{background:#eef0ff}.row small{color:var(--mute)}
+.tag{font-size:11px;padding:1px 7px;border-radius:10px;background:#eceef6;margin-left:4px}
+.s-resolved{background:#dff4e7;color:var(--ok)}.s-open{background:#e6eaff;color:var(--acc)}.s-handoff,.s-closed{background:#ffe9d0;color:var(--warn)}.s-opted_out{background:#fbe0dd;color:var(--bad)}
+.ops{border-left:3px solid var(--bad)}
+#detail{overflow:auto;padding:12px;flex:1}h3{margin:12px 0 6px;font-size:13px;text-transform:uppercase;color:var(--mute);letter-spacing:.04em}
+.msg{max-width:78%;padding:6px 10px;border-radius:10px;margin:4px 0;white-space:pre-wrap}.customer{background:#e9ecf5;margin-right:auto}.agent{background:#dcf5e2;margin-left:auto}.human{background:#ffe9b3;margin-left:auto}
+.tl{font-size:12px;color:#334;border-left:2px solid var(--line);padding:2px 8px;margin:2px 0}.tl i{color:var(--mute);font-style:normal}
+.bar{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px}.bar button,#reply button{padding:6px 10px;border:1px solid var(--line);background:#fff;border-radius:6px;cursor:pointer}
+.bar .primary{background:var(--acc);color:#fff;border-color:var(--acc)}#reply{display:flex;gap:6px;margin-top:8px}#reply input{flex:1;padding:7px;border:1px solid var(--line);border-radius:6px}
+.empty{color:var(--mute);padding:20px;text-align:center}
+</style></head><body>
+<header><h1>Dellivery NDR Rescue · Ops console</h1>
+<button onclick="act('/api/admin/poll')">Poll TMS now</button><button onclick="act('/api/admin/tick')">Run reminders</button>
+<button id="seed" onclick="act('/api/admin/demo-seed?n=25')" style="display:none">Seed demo (25)</button></header>
+<section id="metrics"></section>
+<main>
+ <div class="pane"><div class="filters">
+  <select id="f_status"><option value="">All statuses</option><option>open</option><option>resolved</option><option>handoff</option><option>closed</option><option>opted_out</option></select>
+  <select id="f_reason"><option value="">All reasons</option><option>CUSTOMER_NOT_REACHABLE</option><option>ADDRESS_ISSUE</option><option>FUTURE_DELIVERY_REQUESTED</option><option>CUSTOMER_REFUSED</option><option>COD_NOT_READY</option></select>
+  <select id="f_lang"><option value="">All languages</option><option value="en">English</option><option value="hi">Hindi</option><option value="hinglish">Hinglish</option><option value="ta">Tamil</option></select>
+  <label><input type="checkbox" id="f_ops"> needs ops</label><input id="f_q" placeholder="AWB / name" size="12"></div>
+  <div id="list"></div></div>
+ <div class="pane"><div id="detail"><div class="empty">Select a conversation</div></div></div>
+</main>
+<script>
+let sel=null;const $=id=>document.getElementById(id);
+const fmt=t=>new Date(t*1000).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit',second:'2-digit'});
+const dur=s=>s==null?'–':s<90?Math.round(s)+'s':s<5400?Math.round(s/60)+' min':(s/3600).toFixed(1)+' h';
+async function j(u,o){const r=await fetch(u,o);if(!r.ok)throw new Error(await r.text());return r.json()}
+async function act(u){try{await j(u,{method:'POST'});refresh()}catch(e){alert(e.message)}}
+function el(tag,cls,txt){const e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
+async function metrics(){const m=await j('/api/metrics');const box=$('metrics');box.replaceChildren();
+ [['Contacted',m.contacted],['In progress',m.in_progress],['Rescued',m.rescued],['Rescued %',m.rescued_pct+'%'],['RTO confirmed',m.rto_confirmed],
+  ['Needs ops',m.needs_ops],['Opted out',m.opted_out],['Median time to resolve',dur(m.median_time_to_resolve_s)],['Time to 1st message',dur(m.median_first_message_s)],
+  ['₹ per rescued',m.cost_per_rescued_inr==null?'–':'₹'+m.cost_per_rescued_inr]].forEach(([k,v])=>{const d=el('div','m');d.append(el('b',null,v),el('span',null,k));box.append(d)})}
+async function list(){const p=new URLSearchParams();[['status','f_status'],['reason','f_reason'],['language','f_lang'],['q','f_q']].forEach(([k,i])=>{if($(i).value)p.set(k,$(i).value)});
+ if($('f_ops').checked)p.set('needs_ops','true');const d=await j('/api/conversations?'+p);const box=$('list');box.replaceChildren();
+ if(!d.items.length)box.append(el('div','empty','No conversations yet'));
+ d.items.forEach(c=>{const r=el('div','row'+(c.id===sel?' sel':'')+(c.needs_ops?' ops':''));r.onclick=()=>{sel=c.id;refresh()};
+  const a=el('div');a.append(el('b',null,c.awb),el('span','tag s-'+c.status,c.status),c.human?el('span','tag','human'):'',c.needs_ops?el('span','tag s-opted_out','needs ops'):'');
+  const b=el('small',null,`${c.customer_first||''} · ${c.brand} · ${c.reason_code} · ${c.language||''} · ${c.phone_masked}`);r.append(a,el('small',null,fmt(c.updated_at)),b);box.append(r)})}
+async function detail(){if(!sel)return;const d=await j('/api/conversations/'+sel);const c=d.conversation,box=$('detail');box.replaceChildren();
+ const h=el('div','bar');h.append(el('b',null,`${c.awb} · ${c.brand}`),el('span','tag s-'+c.status,c.status),el('span','tag',c.outcome||'no outcome yet'));
+ const bt=(t,f,cls)=>{const b=el('button',cls,t);b.onclick=f;return b};
+ h.append(c.human?bt('Release to bot',()=>act('/api/conversations/'+sel+'/release')):bt('Take over',()=>act('/api/conversations/'+sel+'/takeover'),'primary'));
+ const a=el('a',null,'Open customer chat ↗');a.href='/chat?c='+sel;a.target='_blank';h.append(a);box.append(h);
+ box.append(el('small',null,`${d.shipment.city} · attempt ${d.shipment.attempt_no} · COD ₹${d.shipment.cod_amount} · courier: ${d.shipment.courier_remark||''} · ${c.phone_masked}`));
+ box.append(el('h3',null,'Conversation'));d.messages.forEach(m=>{const e=el('div','msg '+m.role,m.text);e.title=fmt(m.ts);box.append(e)});
+ const f=el('div');f.id='reply';const i=el('input');i.placeholder=c.status==='opted_out'?'Customer opted out. Do not message.':'Reply as agent (takes over the conversation)';i.disabled=c.status==='opted_out';
+ const s=bt('Send',async()=>{if(!i.value.trim())return;try{await j('/api/conversations/'+sel+'/reply',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:i.value})});i.value='';refresh()}catch(e){alert(e.message)}});
+ f.append(i,s);box.append(f);box.append(el('h3',null,'Shipment timeline'));
+ d.timeline.forEach(e=>{const t=el('div','tl');t.append(el('i',null,fmt(e.ts)+'  '),e.type+(Object.keys(e.detail).length?'  '+JSON.stringify(e.detail):''));box.append(t)})}
+async function refresh(){try{await Promise.all([metrics(),list(),detail()])}catch(e){console.warn(e)}}
+['f_status','f_reason','f_lang','f_ops'].forEach(i=>$(i).onchange=refresh);$('f_q').oninput=refresh;
+j('/healthz').then(h=>{if(h.demo)$('seed').style.display=''});refresh();setInterval(refresh,3000);
+</script></body></html>

@@ -1,0 +1,11 @@
+{
+  "_comment": "Per-brand configuration (G2): tone (friendly|formal), allowed_actions, languages. Unknown brands use 'default'.",
+  "default": {
+    "tone": "friendly",
+    "allowed_actions": ["reattempt", "address", "prepaid", "rto"],
+    "languages": ["en", "hi", "hinglish", "ta"]
+  },
+  "Wakefit": {
+    "tone": "formal"
+  }
+}

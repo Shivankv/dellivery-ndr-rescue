@@ -1,0 +1,400 @@
+"""The conversation agent: a small, testable state machine. Rules first, optional LLM fallback second.
+
+It never talks to the TMS itself. `respond()` returns a Turn that says what to send and which write (if any)
+the service should perform once the customer has confirmed. That keeps every TMS write in one place
+(idempotency ledger, retries) and keeps this module pure enough to unit-test offline.
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, field
+from datetime import date, datetime, timedelta
+from typing import Awaitable, Callable
+
+from . import nlu
+from .brands import BrandConfig
+from .llm import LLM, apply_to_parsed
+from .templates import missing_text, opening_key, render, slot_word
+
+RESCUE_OUTCOMES = {"reattempt_scheduled", "address_updated", "switched_prepaid"}
+MAX_UNCLEAR = 3
+NOT_ORDERED = re.compile(
+    r"(?i)(never ordered|not ordered|didn'?t order|did not order|order hi nahi|order nahi kiya|ऑर्डर नहीं किया|ஆர்டர் செய்யவில்லை)"
+)
+
+
+@dataclass
+class Turn:
+    replies: list[str] = field(default_factory=list)
+    write: dict | None = None            # {"action","payload"} to perform before sending done_text
+    done_text: str | None = None
+    status: str | None = None            # new conversation status
+    outcome: str | None = None
+    needs_ops: bool = False
+    events: list[tuple[str, dict]] = field(default_factory=list)
+    done_state: dict | None = None       # state to apply once the write succeeded
+
+
+def initial_state(preferred_language: str | None, brand_cfg: BrandConfig, reason: str) -> dict:
+    lang = {"hi": "hi", "ta": "ta", "en": "en"}.get(preferred_language or "", "en")
+    if lang not in brand_cfg.languages:
+        lang = brand_cfg.languages[0]
+    return {
+        "lang": lang, "stage": "open", "prompt": opening_key(reason), "day_offset": None, "slot": None,
+        "pending": None, "addr": {"line1": None, "landmark": None, "pincode": None}, "unclear": 0,
+        "acked": False,
+    }
+
+
+def first_name(name: str | None) -> str:
+    return (name or "").strip().split(" ")[0] or "there"
+
+
+def fmt_date(d: date) -> str:
+    return d.strftime("%a, %d %b")
+
+
+class Agent:
+    def __init__(self, llm: LLM | None = None):
+        self.llm = llm
+
+    # ---- opening ------------------------------------------------------------------------------
+    def opening(self, ndr: dict, state: dict, brand_cfg: BrandConfig) -> str:
+        cust = ndr.get("customer") or {}
+        text = render(
+            opening_key(ndr.get("reason_code", "")), state["lang"],
+            name=first_name(cust.get("name") or ndr.get("customer_name")),
+            brand=ndr.get("brand") or "Dellivery", amount=ndr.get("cod_amount", ""),
+        )
+        if brand_cfg.tone == "formal" and state["lang"] == "en":
+            text = text.replace("Hi ", "Dear ", 1)
+        return text
+
+    def reminder(self, ndr: dict, state: dict) -> str:
+        cust = ndr.get("customer") or {}
+        return render("reminder", state["lang"], name=first_name(cust.get("name")), brand=ndr.get("brand") or "Dellivery")
+
+    # ---- main entry ---------------------------------------------------------------------------
+    async def respond(
+        self, conv: dict, text: str, now: datetime,
+        check_pincode: Callable[[str], Awaitable[bool | None]],
+        brand_cfg: BrandConfig,
+    ) -> Turn:
+        st = conv["state"]
+        ndr = conv["ndr"]
+        today = now.date()
+        p = nlu.parse(text, today)
+        if p.lang and p.lang in brand_cfg.languages:
+            st["lang"] = p.lang
+        lang = st["lang"]
+        turn = Turn()
+        stage = st["stage"]
+
+        # 0. terminal stages
+        if stage == "opted_out":
+            turn.events.append(("ignored_after_opt_out", {}))
+            return turn
+        if p.opt_out:
+            turn.replies = [render("opt_out_ack", lang)]
+            turn.write = {"action": "opt_out", "payload": {}}
+            turn.status, turn.outcome = "opted_out", "opt_out"
+            st["stage"] = "opted_out"
+            turn.events.append(("intent", {"intent": "opt_out"}))
+            return turn
+        if stage == "closed":
+            turn.needs_ops = True
+            turn.events.append(("ignored_after_close", {}))
+            return turn
+        if p.abuse:
+            turn.replies = [render("close_abuse", lang)]
+            turn.status, turn.outcome, turn.needs_ops = "closed", "closed_abuse", True
+            st["stage"], st["pending"] = "closed", None
+            turn.events.append(("intent", {"intent": "abuse"}))
+            return turn
+        if stage == "resolved":
+            if not st.get("acked") and (p.yes or p.no or p.words <= 6):
+                st["acked"] = True
+                turn.replies = [render("already_done", lang)]
+            turn.events.append(("message_after_resolution", {}))
+            return turn
+        if stage == "handoff":
+            turn.needs_ops = True
+            return turn
+
+        # 1. confirmation step
+        pend = st.get("pending")
+        if pend:
+            new_info = p.has_when or p.rto or p.prepaid or p.has_address
+            if p.yes and not p.no and not new_info:
+                return self._confirm(st, pend, brand_cfg, lang, turn)
+            if p.no and not new_info and p.words <= 6:
+                st["pending"], st["stage"] = None, "open"
+                turn.replies = [render("changed", lang)]
+                turn.events.append(("intent", {"intent": "declined_confirmation"}))
+                return turn
+            if not new_info:
+                turn.replies = [render("ask_confirm", lang)]
+                return turn
+            st["pending"] = None  # the customer changed their mind: process as a fresh instruction
+
+        # 2. LLM fallback when the rules found nothing actionable
+        if not self._actionable(p, st):
+            if self.llm and self.llm.enabled:
+                data = await self.llm.classify(text, self._known(ndr), conv.get("id"))
+                if data and apply_to_parsed(p, data):
+                    turn.events.append(("llm_classified", {"intent": str(data.get("intent"))}))
+                    if p.opt_out:
+                        turn.replies = [render("opt_out_ack", lang)]
+                        turn.write = {"action": "opt_out", "payload": {}}
+                        turn.status, turn.outcome = "opted_out", "opt_out"
+                        st["stage"] = "opted_out"
+                        return turn
+                    if p.abuse:
+                        turn.replies = [render("close_abuse", lang)]
+                        turn.status, turn.outcome, turn.needs_ops = "closed", "closed_abuse", True
+                        st["stage"] = "closed"
+                        return turn
+
+        return await self._route(conv, p, st, ndr, today, now, lang, brand_cfg, check_pincode, turn)
+
+    # ---- routing ------------------------------------------------------------------------------
+    @staticmethod
+    def _known(ndr: dict) -> list[str]:
+        cust = ndr.get("customer") or {}
+        addr = ndr.get("address") or {}
+        return [cust.get("name", ""), cust.get("phone", ""), addr.get("line1", ""), addr.get("pincode", "")]
+
+    @staticmethod
+    def _actionable(p: nlu.Parsed, st: dict) -> bool:
+        return any([p.rto, p.prepaid, p.discount, p.has_when, p.has_address, p.yes, p.no,
+                    p.bare_number and st["stage"] == "await_address"])
+
+    async def _route(self, conv, p, st, ndr, today, now, lang, cfg: BrandConfig, check_pincode, turn: Turn) -> Turn:
+        reason = ndr.get("reason_code", "")
+        prompt = st.get("prompt", "")
+        in_address = st["stage"] == "await_address" or reason == "ADDRESS_ISSUE" or p.has_address_words
+
+        # a. RTO ("never ordered", "cancel it", "return it")
+        if p.rto and not p.has_when and not p.prepaid:
+            if not cfg.allows("rto"):
+                turn.replies = [render("not_applicable", lang)]
+                return turn
+            reason_txt = "customer says not ordered" if NOT_ORDERED.search(p.text) else "customer does not want the order"
+            st["pending"] = {"action": "rto", "reason": reason_txt}
+            st["stage"] = "confirm"
+            turn.replies = [render("confirm_rto", lang)]
+            turn.events.append(("intent", {"intent": "rto"}))
+            return turn
+
+        # b. switch to prepaid
+        if p.prepaid and not p.has_when and not p.has_address:
+            if not cfg.allows("prepaid"):
+                turn.replies = [render("not_applicable", lang)]
+                return turn
+            st["pending"] = {"action": "prepaid"}
+            st["stage"] = "confirm"
+            turn.replies = [render("confirm_prepaid", lang)]
+            turn.events.append(("intent", {"intent": "prepaid"}))
+            return turn
+
+        # c0. a fragment while we are collecting an address ("near City Mall", "Flat 12, Lotus Street")
+        if st["stage"] == "await_address" and cfg.allows("address") and not (
+            p.has_address or p.bare_number or p.has_when or p.yes or p.no or p.discount
+        ):
+            self._fragment(p, st)
+            return await self._address(p, st, ndr, lang, check_pincode, turn)
+
+        # c. address update (needs house number, landmark and a serviceable 6-digit pincode)
+        if cfg.allows("address") and (
+            (p.has_address and in_address) or (p.bare_number and st["stage"] == "await_address")
+        ):
+            return await self._address(p, st, ndr, lang, check_pincode, turn)
+
+        # d. new delivery slot
+        if p.has_when and not (p.has_address and reason == "ADDRESS_ISSUE"):
+            if not cfg.allows("reattempt"):
+                turn.replies = [render("not_applicable", lang)]
+                return turn
+            return self._when(p, st, today, now, lang, turn)
+
+        # e. asking for money-off / refunds: polite no, offer what we can do
+        if p.discount:
+            turn.replies = [render("no_promise", lang)]
+            turn.events.append(("intent", {"intent": "discount_request"}))
+            return turn
+
+        # f. bare yes / no to the opening question
+        if p.yes and not p.no:
+            return self._bare_yes(st, prompt, lang, cfg, turn)
+        if p.no and p.words <= 4:
+            if prompt == "open_cod" or st["stage"] in ("await_day", "await_slot"):
+                st["stage"], st["prompt"] = "await_day", "ask_day"
+                turn.replies = [render("ask_day", lang)]
+            else:
+                st["pending"], st["stage"] = {"action": "rto", "reason": "customer declined redelivery"}, "confirm"
+                turn.replies = [render("confirm_rto", lang)]
+            return turn
+
+        # g. off-topic or unclear: steer back; after repeated failures hand to the desk
+        st["unclear"] = st.get("unclear", 0) + 1
+        if st["unclear"] >= MAX_UNCLEAR:
+            turn.replies = [render("handoff", lang)]
+            turn.status, turn.needs_ops = "handoff", True
+            st["stage"] = "handoff"
+            turn.events.append(("handoff", {"why": "unclear_messages"}))
+        else:
+            turn.replies = [render("redirect", lang)]
+            turn.events.append(("intent", {"intent": "off_topic"}))
+        return turn
+
+    def _bare_yes(self, st, prompt, lang, cfg, turn: Turn) -> Turn:
+        if prompt == "open_cod" and cfg.allows("prepaid"):
+            st["pending"], st["stage"] = {"action": "prepaid"}, "confirm"
+            turn.replies = [render("confirm_prepaid", lang)]
+        elif prompt == "open_address":
+            st["stage"] = "await_address"
+            turn.replies = [render("ask_address", lang, missing=missing_text(lang, ["line1", "landmark", "pincode"]))]
+        elif st["stage"] == "await_slot":
+            turn.replies = [render("ask_slot", lang)]
+        else:
+            st["stage"], st["prompt"] = "await_day", "ask_day"
+            turn.replies = [render("ask_day", lang)]
+        return turn
+
+    # ---- reattempt ----------------------------------------------------------------------------
+    def _when(self, p: nlu.Parsed, st: dict, today: date, now: datetime, lang: str, turn: Turn) -> Turn:
+        if p.day_offset is not None:
+            st["day_offset"] = p.day_offset
+        if p.slot:
+            st["slot"] = p.slot
+        off, slot = st.get("day_offset"), st.get("slot")
+        turn.events.append(("intent", {"intent": "reattempt", "day_offset": off, "slot": slot}))
+        if p.weekday == 6:  # the customer named Sunday explicitly
+            st["day_offset"] = None
+            st["stage"], st["prompt"] = "await_day", "ask_day"
+            turn.replies = [render("sunday", lang)]
+            return turn
+        if off is not None:
+            if off < 0 or off > 3:
+                st["day_offset"] = None
+                st["stage"], st["prompt"] = "await_day", "ask_day"
+                turn.replies = [render("bad_day", lang)]
+                return turn
+            target = today + timedelta(days=off)
+            if target.weekday() == 6:
+                st["day_offset"] = None
+                st["stage"], st["prompt"] = "await_day", "ask_day"
+                turn.replies = [render("sunday", lang)]
+                return turn
+            if off == 0 and slot and now.hour >= nlu.SLOT_HOURS[slot][1]:
+                st["slot"] = None
+                st["stage"], st["prompt"] = "await_slot", "ask_slot"
+                turn.replies = [render("slot_passed", lang)]
+                return turn
+        if off is None:
+            st["stage"], st["prompt"] = "await_day", "ask_day"
+            turn.replies = [render("ask_day", lang)]
+            return turn
+        if not slot:
+            st["stage"], st["prompt"] = "await_slot", "ask_slot"
+            turn.replies = [render("ask_slot", lang)]
+            return turn
+        target = today + timedelta(days=off)
+        st["pending"] = {"action": "reattempt", "date": target.isoformat(), "slot": slot}
+        st["stage"] = "confirm"
+        turn.replies = [render("confirm_reattempt", lang, date=fmt_date(target), slot=slot_word(lang, slot))]
+        return turn
+
+    # ---- address ------------------------------------------------------------------------------
+    @staticmethod
+    def _fragment(p: nlu.Parsed, st: dict) -> None:
+        """Assign a free-text fragment to whichever address field is still missing."""
+        a, text = st["addr"], p.text.strip(" .,")
+        for rx in nlu.LANDMARK_PATTERNS:
+            m = rx.match(text)
+            if m:
+                p.addr_landmark = m.group(1).strip(" .")
+                return
+        has_house = bool(a.get("line1") and re.search(r"\d", a["line1"]))
+        if re.search(r"\d", text) and not has_house:
+            p.addr_line1 = f"{text}, {a['line1']}" if a.get("line1") else text
+        elif not a.get("landmark") and has_house:
+            p.addr_landmark = text
+        elif not a.get("line1"):
+            p.addr_line1 = text
+        else:
+            p.addr_landmark = text
+
+    async def _address(self, p: nlu.Parsed, st: dict, ndr: dict, lang: str, check_pincode, turn: Turn) -> Turn:
+        a = st["addr"]
+        if p.addr_line1 and (re.search(r"\d", p.addr_line1) or not a.get("line1")):
+            a["line1"] = p.addr_line1
+        if p.addr_landmark:
+            a["landmark"] = p.addr_landmark
+        pin = p.addr_pincode or p.bare_number
+        if pin:
+            a["pincode"] = pin
+        st["stage"], st["prompt"] = "await_address", "ask_address"
+        turn.events.append(("intent", {"intent": "address_update"}))
+
+        # 1. pincode must be exactly 6 digits, then serviceable according to the TMS
+        pin = a.get("pincode")
+        if pin and not re.fullmatch(r"\d{6}", pin):
+            a["pincode"] = None
+            turn.replies = [render("bad_pin_len", lang)]
+            turn.events.append(("pincode_rejected", {"why": "length"}))
+            return turn
+        if pin:
+            try:
+                ok = await check_pincode(pin)
+            except Exception:
+                ok = None  # TMS unreachable: the write itself will be validated by the TMS
+            if ok is False:
+                a["pincode"] = None
+                turn.replies = [render("bad_pin_service", lang, pin=pin)]
+                turn.events.append(("pincode_rejected", {"why": "not_serviceable"}))
+                return turn
+
+        # 2. house number (a digit in line1), landmark and pincode are all required
+        missing = []
+        if not a.get("line1") or not re.search(r"\d", a["line1"]):
+            missing.append("line1")
+        if not a.get("landmark"):
+            missing.append("landmark")
+        if not a.get("pincode"):
+            missing.append("pincode")
+        if missing:
+            turn.replies = [render("ask_address", lang, missing=missing_text(lang, missing))]
+            return turn
+
+        city = (ndr.get("address") or {}).get("city") or ""
+        st["pending"] = {"action": "address", "line1": a["line1"], "landmark": a["landmark"], "city": city,
+                         "pincode": a["pincode"]}
+        st["stage"] = "confirm"
+        turn.replies = [render("confirm_address", lang, line1=a["line1"], landmark=a["landmark"], city=city, pin=a["pincode"])]
+        return turn
+
+    # ---- confirmation -------------------------------------------------------------------------
+    def _confirm(self, st: dict, pend: dict, cfg: BrandConfig, lang: str, turn: Turn) -> Turn:
+        act = pend["action"]
+        if act == "reattempt":
+            d = date.fromisoformat(pend["date"])
+            turn.write = {"action": "reattempt", "payload": {
+                "date": pend["date"], "slot": pend["slot"], "note": "Confirmed by customer on chat (NDR rescue)"}}
+            turn.done_text = render("done_reattempt", lang, date=fmt_date(d), slot=slot_word(lang, pend["slot"]))
+            turn.outcome = "reattempt_scheduled"
+        elif act == "address":
+            turn.write = {"action": "address", "payload": {k: pend[k] for k in ("line1", "landmark", "city", "pincode")}}
+            turn.done_text = render("done_address", lang)
+            turn.outcome = "address_updated"
+        elif act == "prepaid":
+            turn.write = {"action": "prepaid", "payload": {}}
+            turn.done_text = render("done_prepaid", lang)
+            turn.outcome = "switched_prepaid"
+        else:
+            turn.write = {"action": "rto", "payload": {"reason": pend.get("reason", "customer request")}}
+            turn.done_text = render("done_rto", lang)
+            turn.outcome = "rto_confirmed"
+        turn.status = "resolved"
+        turn.events.append(("confirmed", {"action": act}))
+        return turn
