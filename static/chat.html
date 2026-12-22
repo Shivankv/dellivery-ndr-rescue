@@ -34,5 +34,5 @@ async function load(){if(!c){picker();return}
  d.messages.forEach(m=>{const e=document.createElement('div');e.className='b '+m.role+(m.human?' human':'');e.textContent=m.text;box.append(e)});box.scrollTop=box.scrollHeight}
 document.getElementById('f').onsubmit=async e=>{e.preventDefault();const i=document.getElementById('t');const v=i.value.trim();if(!v||!c)return;i.value='';
  await fetch('/api/chat/'+c+'/send',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:v})});load()};
-load();setInterval(load,2000);
+load();if(c)setInterval(load,2000);
 </script></body></html>
