@@ -23,7 +23,7 @@ TMS NDR feed ──poll (+webhook hint)──► Service ──► Agent (rules;
 ```bash
 pip install -r requirements.txt
 cp .env.example .env            # put your TMS key in TMS_API_KEY; LLM_API_KEY is optional
-python -m pytest                # 330 tests, offline
+python -m pytest                # 331 tests, offline
 python scripts/eval.py          # 300 sample conversations through the real agent (offline)
 
 # Try it with no network: in-memory fake TMS + the 2,000 sample NDRs
@@ -61,6 +61,7 @@ Docker: `docker build -t ndr . && docker run -p 8000:8000 --env-file .env ndr`.
 
 * **Confirm, then write.** Every state-changing outcome (slot, address, prepaid, RTO) is read back and needs a YES. This matches
   every sample conversation and means a mis-parse cannot reach the TMS.
+* **The LLM can never opt anyone out.** In a live test it read "I do not want this thing anymore" as opt-out, so only the deterministic STOP rules can do that.
 * **Rules first, LLM second.** STOP, abuse, slots, pincodes and yes/no are deterministic and testable. An LLM (optional, any of
   Anthropic/OpenAI/Gemini via `LLM_PROVIDER` + `LLM_API_KEY`) only classifies messages the rules cannot place, and sees masked text only.
   With no key the agent still runs; unclear messages are steered back twice, then handed to the desk.

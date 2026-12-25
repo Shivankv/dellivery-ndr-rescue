@@ -716,3 +716,11 @@ async def test_the_block_or_district_never_makes_a_wrong_area_look_right():
     assert area_mismatch("Green Valley Apartments, HSR Layout", info)[0] == "HSR Layout"
     info2 = {"district": "Bangalore South", "places": ["Banashankari"]}
     assert area_mismatch("Bangalore South Extension, Plot 4", info2) is not None
+
+
+def test_the_llm_can_never_opt_a_customer_out():
+    from app import nlu
+    from app.llm import apply_to_parsed
+    p = nlu.parse("I do not want this thing anymore")
+    acted = apply_to_parsed(p, {"intent": "opt_out", "day_offset": None, "slot": None})
+    assert not p.opt_out and not acted

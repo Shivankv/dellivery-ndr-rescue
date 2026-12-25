@@ -24,7 +24,8 @@ SYSTEM = (
     '{"intent": one of ["reattempt","prepaid","rto","opt_out","abuse","discount","yes","no","off_topic","unclear"], '
     '"day_offset": integer 0-3 or null (0=today,1=tomorrow,2=day after tomorrow), '
     '"slot": "morning"|"afternoon"|"evening"|null}. '
-    "Use opt_out only if the customer clearly asks to stop receiving messages. Never invent values."
+    "Use opt_out only if the customer clearly asks to stop receiving messages. "
+    "Not wanting the order or parcel is rto, never opt_out. Never invent values."
 )
 
 _DEFAULT_MODELS = {"anthropic": "claude-haiku-4-5", "openai": "gpt-4o-mini", "gemini": "gemini-2.0-flash"}
@@ -112,7 +113,7 @@ def apply_to_parsed(parsed: Any, data: dict) -> bool:
     elif intent == "rto":
         parsed.rto = True
     elif intent == "opt_out":
-        parsed.opt_out = True
+        acted = False      # opting out is irreversible: only the deterministic STOP rules may do it, never the model
     elif intent == "abuse":
         parsed.abuse = True
     elif intent == "discount":
