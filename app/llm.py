@@ -28,7 +28,7 @@ SYSTEM = (
     "Not wanting the order or parcel is rto, never opt_out. Never invent values."
 )
 
-_DEFAULT_MODELS = {"anthropic": "claude-haiku-4-5", "openai": "gpt-4o-mini", "gemini": "gemini-2.0-flash"}
+_DEFAULT_MODELS = {"anthropic": "claude-haiku-4-5", "openai": "gpt-4o-mini", "gemini": "gemini-3.5-flash-lite"}
 
 
 class LLM:
@@ -107,7 +107,7 @@ def apply_to_parsed(parsed: Any, data: dict) -> bool:
     intent = str(data.get("intent", "unclear")).lower()
     acted = True
     if intent == "reattempt":
-        pass
+        parsed.redeliver = True      # with no day or slot the agent asks which day
     elif intent == "prepaid":
         parsed.prepaid = True
     elif intent == "rto":

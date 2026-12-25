@@ -724,3 +724,25 @@ def test_the_llm_can_never_opt_a_customer_out():
     p = nlu.parse("I do not want this thing anymore")
     acted = apply_to_parsed(p, {"intent": "opt_out", "day_offset": None, "slot": None})
     assert not p.opt_out and not acted
+
+
+def test_env_example_has_no_comment_leaking_into_a_value():
+    """Docker --env-file and python-dotenv can both read an inline comment as part of the value."""
+    from pathlib import Path
+    for line in Path(__file__).resolve().parents[1].joinpath(".env.example").read_text().splitlines():
+        if line and not line.startswith("#"):
+            assert "#" not in line.split("=", 1)[1], line
+
+
+async def test_llm_reattempt_without_a_day_asks_which_day(env):
+    from app.templates import render
+
+    class Fake:
+        enabled = True
+        async def classify(self, *a):
+            return {"intent": "reattempt", "day_offset": None, "slot": None}
+    env.svc.agent.llm = Fake()
+    cid, _ = await env.start(reason=NR, lang="en")
+    out = await say(env, cid, "my office gets over late, come after that")
+    assert out and out[0] == render("ask_day", "en"), out
+    assert env.tms.writes_for("AWB1") == []

@@ -23,7 +23,7 @@ TMS NDR feed ──poll (+webhook hint)──► Service ──► Agent (rules;
 ```bash
 pip install -r requirements.txt
 cp .env.example .env            # put your TMS key in TMS_API_KEY; LLM_API_KEY is optional
-python -m pytest                # 331 tests, offline
+python -m pytest                # 333 tests, offline
 python scripts/eval.py          # 300 sample conversations through the real agent (offline)
 
 # Try it with no network: in-memory fake TMS + the 2,000 sample NDRs
@@ -43,6 +43,18 @@ Docker: `docker build -t ndr . && docker run -p 8000:8000 --env-file .env ndr`.
 `POST /api/eval/conversations {"awb","tms_api_key"}` reads that NDR from the TMS with that key, starts the conversation and returns
 `{"conversation_id","messages":[{"text"}]}`; `POST /api/eval/conversations/{id}/messages {"text"}` returns the agent's replies
 `{"messages":[{"text"}]}` after any TMS write-back has completed.
+
+### Optional: use your own LLM key
+
+The app works without one. To let an LLM classify messages the rules cannot place, put these in `.env` (or your host's environment settings) and restart:
+
+```
+LLM_PROVIDER=gemini
+LLM_API_KEY=your-key
+LLM_MODEL=
+```
+
+`LLM_PROVIDER` is `gemini`, `anthropic` or `openai`. A blank `LLM_MODEL` uses the default (`gemini-3.5-flash-lite`, `claude-haiku-4-5`, `gpt-4o-mini`). `GET /healthz` shows `"llm": true` when it is on. Keep real keys in `.env` only; it is git-ignored.
 
 ## How each requirement is met
 
@@ -113,7 +125,7 @@ None. The console at `/` and the chat at `/chat?c=<conversation_id>` have no aut
 
 This project was built with Claude (Anthropic) as a coding assistant: it drafted the code, tests, templates and docs from the problem
 statement and pilot pack. I ran the tests, the 300-sample eval and the live sandbox probes myself and reviewed the results.
-At runtime the agent is rules-based; the optional LLM fallback is off unless `LLM_PROVIDER` and `LLM_API_KEY` are set.
+At runtime the agent is rules-based. The LLM fallback is off unless `LLM_PROVIDER` and `LLM_API_KEY` are set. **On the live deployment it is on** (Gemini `gemini-3.5-flash-lite`, free tier), and is asked only about messages the rules cannot place. The message is masked first (phone numbers, pincodes, house numbers, name and address); note that Google may use free-tier prompts to improve its products. The LLM cannot opt a customer out. The 300-sample eval figures above are for rules only.
 Hindi and Tamil templates were AI-written and have not had a native-speaker review.
 
 
