@@ -23,7 +23,7 @@ TMS NDR feed ──poll (+webhook hint)──► Service ──► Agent (rules;
 ```bash
 pip install -r requirements.txt
 cp .env.example .env            # put your TMS key in TMS_API_KEY; LLM_API_KEY is optional
-python -m pytest                # 328 tests, offline
+python -m pytest                # 330 tests, offline
 python scripts/eval.py          # 300 sample conversations through the real agent (offline)
 
 # Try it with no network: in-memory fake TMS + the 2,000 sample NDRs
@@ -64,7 +64,8 @@ Docker: `docker build -t ndr . && docker run -p 8000:8000 --env-file .env ndr`.
 * **Rules first, LLM second.** STOP, abuse, slots, pincodes and yes/no are deterministic and testable. An LLM (optional, any of
   Anthropic/OpenAI/Gemini via `LLM_PROVIDER` + `LLM_API_KEY`) only classifies messages the rules cannot place, and sees masked text only.
   With no key the agent still runs; unclear messages are steered back twice, then handed to the desk.
-* **Address needs house number + landmark + 6-digit serviceable pincode** (the desk's rule). A bad pincode is rejected before any write.
+* **Address needs a house number and a 6-digit serviceable pincode; the landmark is optional.** It is asked for once, and "no landmark" skips it. A bad pincode is rejected before any write.
+* **Numbered menu after "Done!":** change address, change day/time, pay online, cancel. Every change is confirmed with YES again.
 * **Idempotency is belt and braces:** header at the TMS, plus a local ledger so a restart or a repeated YES can never re-send.
 * **Opt-out before network.** The local block list is written before the TMS call, so a TMS outage cannot cause a message after STOP.
 

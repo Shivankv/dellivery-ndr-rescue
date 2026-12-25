@@ -20,7 +20,7 @@ UNSERVICEABLE = {"999999", "000000", "110000"}
 
 def create_mock_tms(events: list[dict] | None = None, error_rate: float = 0.0, lost_response_rate: float = 0.0,
                     seed: int = 1, clock: Callable[[], float] = time.monotonic, limit_per_min: int = 30,
-                    force_fail: Callable[[str, str], str | None] | None = None) -> FastAPI:
+                    force_fail: Callable[[str, str], str | None] | None = None, today_fn=None) -> FastAPI:
     """force_fail(method, path) may return 'error' (500 before applying) or 'lost' (apply, then 500)."""
     rng = random.Random(seed)
     app = FastAPI()
@@ -118,7 +118,7 @@ def create_mock_tms(events: list[dict] | None = None, error_rate: float = 0.0, l
             d = date.fromisoformat(body.get("date", ""))
         except ValueError:
             raise HTTPException(422, "bad date")
-        today = datetime.now(IST).date()
+        today = today_fn() if today_fn else datetime.now(IST).date()   # tests freeze the date
         if d < today or d > today + timedelta(days=3) or d.weekday() == 6 or body.get("slot") not in ("morning", "afternoon", "evening"):
             raise HTTPException(422, "invalid re-attempt window")
         return apply(k, awb, "reattempt", body, idempotency_key)

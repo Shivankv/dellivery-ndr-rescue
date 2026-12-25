@@ -180,7 +180,7 @@ async def test_lost_responses_never_double_book_end_to_end():
             n["i"] += 1
             return "lost" if n["i"] <= 2 else None
 
-    mock = create_mock_tms([ev], force_fail=fail, limit_per_min=10_000)
+    mock = create_mock_tms([ev], force_fail=fail, limit_per_min=10_000, today_fn=BASE_NOW.date)
     http = httpx.AsyncClient(transport=httpx.ASGITransport(app=mock), base_url="http://mock")
     key = (await http.post("http://mock/v1/sandbox/tenants", json={"name": "t"})).json()["api_key"]
 
@@ -203,7 +203,7 @@ async def test_tms_outage_hands_over_and_later_retry_is_safe():
     def fail(method, path):
         return "error" if state["down"] and method == "POST" and path.endswith("/reattempt") else None
 
-    mock = create_mock_tms([ev], force_fail=fail, limit_per_min=10_000)
+    mock = create_mock_tms([ev], force_fail=fail, limit_per_min=10_000, today_fn=BASE_NOW.date)
     http = httpx.AsyncClient(transport=httpx.ASGITransport(app=mock), base_url="http://mock")
     key = (await http.post("http://mock/v1/sandbox/tenants", json={"name": "t"})).json()["api_key"]
 
