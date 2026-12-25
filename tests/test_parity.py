@@ -183,3 +183,33 @@ async def test_pincode_not_in_directory_warning_in_every_language(env, lang):
     cid, _ = await env.start(reason=AD, lang=lang)
     out = await say(env, cid, FIRST_ADDR[lang].replace("411021", "411999") + ", near Park" if lang == "en" else FIRST_ADDR[lang].replace("411021", "411999"))
     assert out and out[0].startswith(render("pin_not_found", lang, pin="411999")[:15]), out
+
+
+# ---- questioning a change that was already made ----------------------------------------------------------------------------
+WHY = {"en": ["why did you change it to online payment?", "I never asked for this"],
+       "hinglish": ["online payment kyun kar diya?", "maine yeh nahi bola tha"],
+       "hi": ["आपने ऑनलाइन भुगतान क्यों किया?", "मैंने ऐसा नहीं कहा था"],
+       "ta": ["ஏன் ஆன்லைன் பேமெண்ட்டுக்கு மாற்றினீர்கள்?", "நான் இதைக் கேட்கவில்லை"]}
+
+
+@pytest.mark.parametrize("lang,msg", [(lg, m) for lg in LANGS for m in WHY[lg]])
+async def test_questioning_a_change_is_explained_and_sent_to_ops(env, lang, msg):
+    cid, _ = await env.start(reason=CO, lang=lang)
+    await say(env, cid, "pay by UPI"); await say(env, cid, "yes")
+    cid_lang = env.svc.store.get_conversation(cid)["state"]["lang"]
+    out = await say(env, cid, msg)
+    used = env.svc.store.get_conversation(cid)["state"]["lang"]
+    assert out and out[0].startswith(render("why_switched_prepaid", used)), (cid_lang, used, out)
+    assert used == lang, out
+    assert env.svc.store.get_conversation(cid)["needs_ops"] == 1
+    assert len(env.tms.writes_for("AWB1", "payment-mode")) == 1 and env.tms.writes_for("AWB1", "rto") == []
+
+
+@pytest.mark.parametrize("lang", LANGS)
+async def test_why_after_an_address_change_does_not_reopen_it(env, lang):
+    cid = await done_address(env, lang)
+    msg = {"en": "why did you change my address?", "hinglish": "mera address kyun badal diya?",
+           "hi": "आपने मेरा पता क्यों बदल दिया?", "ta": "என் முகவரியை ஏன் மாற்றினீர்கள்?"}[lang]
+    out = await say(env, cid, msg)
+    assert out and out[0].startswith(render("why_address_updated", lang)), out
+    assert len(env.tms.writes_for("AWB1", "address")) == 1

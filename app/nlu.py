@@ -229,6 +229,17 @@ NO_LANDMARK = re.compile(r"(?i)(?:\bno\s+(?:landmark|land mark)s?\b|\bwithout\s+
                          r"(?:லேண்ட்மார்க்|லேண்ட் மார்க்|அடையாளம்)\s+(?:எதுவும்\s+)?இல்லை|அருகில்\s+எதுவும்\s+இல்லை)")
 # after a switch to online payment: "actually I will pay cash" (the TMS has no write that turns a prepaid order back into COD)
 COD_BACK = re.compile(r"(?i)(?:pay(?:ment)?\s+(?:on|at|upon|during)\s+(?:the\s+)?(?:delivery|door|doorstep|arrival|receiving)|pay\s+when\s+(?:it|the\s+order|you)\s+(?:arrives?|is\s+delivered|deliver)|pay\s+(?:at|on)\s+home|pay\s+later|(?:delivery|door|ghar)\s+(?:par|pe|pr|ke\s+time|ke\s+samay)\s+(?:\w+\s+){0,2}(?:pay|payment|paise|paisa|cash|bhugtan)|(?:paise|paisa|payment|pay)\s+(?:\w+\s+){0,2}(?:delivery|ghar|door)\s+(?:par|pe|pr|ke\s+time|ke\s+samay)|डिलीवरी\s+(?:पर|के\s+समय)\s+(?:\S+\s+){0,2}(?:भुगतान|पैसे|पेमेंट)|घर\s+पर\s+(?:\S+\s+){0,2}(?:भुगतान|पैसे|पेमेंट)|டெலிவரி(?:யின்)?\s+(?:போது|நேரத்தில்)\s+(?:\S+\s+){0,2}(?:பணம்|செலுத்த|பேமெண்ட்)|வீட்டில்\s+(?:\S+\s+){0,2}(?:பணம்|செலுத்த)|cash\s+on\s+delivery|\bcod\b|\bcash\b|\bnakad\b|\bnaqad\b|नकद|कैश|कॅश|பணமாக|பணம்\s+கொடுத்து|ரொக்க|கேஷ்|கேஷ்\s+ஆன்)")
+# questioning a change that was already made: "why did you change it?", "I never asked for this"
+WHY_CHANGED = re.compile(
+    r"(?i)(?:\bwhy\b\W+(?:\w+\W+){0,2}?(?:did|have|has|was|were)\b|\bwho\s+(?:told|asked|said)\b|"
+    r"\bi\s+(?:never|did\s*n[o']?t)\s+(?:ask|say|said|request|want|confirm|choose)\w*|"
+    r"\b(?:kyun|kyon|kyu|kyo|kisne)\b\W*(?:\w+\W+){0,6}?(?:kiya|kia|kiye|kar\s+diya|diya|hua|ho\s+gaya|kaha|bola)\b|"
+    r"\b(?:change|switch|cancel|update|badal)\w*\W+(?:\w+\W+){0,3}?(?:kyun|kyon|kyu)\b|"
+    r"\bmaine\s+(?:\w+\s+){0,4}?(?:nahi|nahin)\s+(?:kaha|bola|manga)|"
+    r"(?:क्यों|क्यूँ|क्यूं|किसने)\s*(?:\S+\s+){0,6}?(?:किया|दिया|हुआ|गया|कहा)|(?:किया|दिया|हुआ|गया)\s+(?:\S+\s+){0,2}?(?:क्यों|क्यूँ|क्यूं)|"
+    r"मैंने\s+(?:\S+\s+){0,4}?नहीं\s+(?:कहा|बोला|माँगा|मांगा)|"
+    r"ஏன்\s+(?:\S+\s+){0,5}?\S*(?:மாற்றி|ரத்து|செய்)|(?:மாற்றி|ரத்து|செய்த)\S*\s+(?:\S+\s+){0,2}?ஏன்|யார்\s+(?:\S+\s+){0,2}?சொன்ன|"
+    r"நான்\s+(?:\S+\s+){0,4}?(?:கேட்கவில்லை|சொல்லவில்லை))")
 PREV_ADDRESS = re.compile(r"(?i)(?:\b(?:pehle|pehla|pichla|purana|purani|puraana|previous|old|earlier|original|first|last)\b\W+(?:\w+\W+){0,4}(?:address|pata)|"
                           r"(?:address|pata)\W+(?:\w+\W+){0,3}(?:pehle|pehla|purana|old|previous|earlier)|"
                           r"(?:पहले|पुराना|पुराने|पुरानी|पिछला|पिछले)\s+(?:\S+\s+){0,4}(?:पता|पते|पत्ते|address)|"
@@ -276,6 +287,7 @@ class Parsed:
     wants_address_change: bool = False
     prev_address: bool = False
     cod_back: bool = False
+    why_changed: bool = False
     redeliver: bool = False
     no_landmark: bool = False
     thanks: bool = False
@@ -607,6 +619,7 @@ def parse(text: str, today: date | None = None) -> Parsed:
     p.thanks = bool(THANKS_ONLY.match(t.strip()))
     p.wants_time_change = bool(WANTS_TIME_CHANGE.search(t) or WANTS_TIME_CHANGE_TA.search(t)) and not p.wants_address_change
     p.redeliver = bool(REDELIVER.search(t))
+    p.why_changed = bool(WHY_CHANGED.search(t))
     p.cod_back = bool(COD_BACK.search(t)) and not p.prepaid
     p.words = len(t.split())
     p.lang = detect_language(t)

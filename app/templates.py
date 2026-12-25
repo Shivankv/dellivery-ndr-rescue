@@ -287,6 +287,23 @@ PIN_AREA = {
     },
 }
 
+_WHY = {
+    # language: (opening, closing, what was done per outcome)
+    "en": ("That was confirmed in this chat, so", "If that is not what you wanted, don't worry: I have asked our support team to check with you.",
+           {"reattempt_scheduled": "I booked a new delivery slot.", "address_updated": "I updated the delivery address.",
+            "switched_prepaid": "I switched the order to online payment.", "rto_confirmed": "I marked the order to be returned to the seller."}),
+    "hi": ("इस चैट में इसकी पुष्टि हुई थी, इसलिए", "अगर आप ऐसा नहीं चाहते थे, तो चिंता न करें: मैंने हमारी सपोर्ट टीम को आपसे बात करने के लिए कहा है।",
+           {"reattempt_scheduled": "मैंने डिलीवरी का नया समय तय किया।", "address_updated": "मैंने डिलीवरी का पता बदला।",
+            "switched_prepaid": "मैंने ऑर्डर को ऑनलाइन भुगतान पर बदला।", "rto_confirmed": "मैंने ऑर्डर को विक्रेता को वापस भेजने के लिए दर्ज किया।"}),
+    "hinglish": ("Is chat mein yeh confirm hua tha, isliye", "Agar aap aisa nahin chahte the, toh chinta mat kijiye: maine hamari support team ko aapse baat karne ke liye kaha hai.",
+                 {"reattempt_scheduled": "maine delivery ka naya time set kiya.", "address_updated": "maine delivery address badla.",
+                  "switched_prepaid": "maine order ko online payment par badla.", "rto_confirmed": "maine order ko seller ko wapas bhejne ke liye darj kiya."}),
+    "ta": ("இந்த அரட்டையில் இது உறுதிப்படுத்தப்பட்டதால்,", "நீங்கள் இதை விரும்பவில்லை என்றால் கவலைப்பட வேண்டாம்: உங்களிடம் பேச எங்கள் சப்போர்ட் குழுவிடம் கேட்டுள்ளேன்.",
+           {"reattempt_scheduled": "புதிய டெலிவரி நேரத்தைப் பதிவு செய்தேன்.", "address_updated": "டெலிவரி முகவரியை மாற்றினேன்.",
+            "switched_prepaid": "ஆர்டரை ஆன்லைன் பேமெண்ட்டுக்கு மாற்றினேன்.", "rto_confirmed": "ஆர்டரை விற்பனையாளருக்குத் திருப்பி அனுப்பப் பதிவு செய்தேன்."}),
+}
+WHY = {f"why_{o}": {lg: f"{head} {done[o]} {tail}" for lg, (head, tail, done) in _WHY.items()} for o in _WHY["en"][2]}
+
 COD_BACK = {
     "cod_back": {
         "en": "Once an order has been switched to online payment, I can't switch it back to cash here. I have passed your request to our support team to look at it.",
@@ -328,6 +345,7 @@ T.update(NO_LM)
 T.update(COD_BACK)
 T.update(PIN_NF)
 T.update(PIN_AREA)
+T.update(WHY)
 
 
 def missing_text(lang: str, fields: list[str]) -> str:

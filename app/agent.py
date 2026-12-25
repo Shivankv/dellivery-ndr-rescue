@@ -116,6 +116,15 @@ class Agent:
             return turn
         if stage == "resolved":
             last = conv.get("outcome")
+            if p.why_changed and last in RESCUE_OUTCOMES | {"rto_confirmed"}:
+                # a dispute, not a new instruction: say why, change nothing, and get a person to look
+                reply = render("why_" + last, lang)
+                if last != "rto_confirmed":
+                    reply += "\n\n" + menu_text(lang, prepaid=last != "switched_prepaid")
+                turn.replies = [reply]
+                turn.needs_ops = True
+                turn.events.append(("change_questioned", {"outcome": last}))
+                return turn
             m = re.fullmatch(r"\W*([1-4])\W*", p.text or "")
             if m and last in RESCUE_OUTCOMES:       # the numbered menu shown after "Done!"
                 c = m.group(1)
