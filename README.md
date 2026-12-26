@@ -23,7 +23,7 @@ TMS NDR feed ──poll (+webhook hint)──► Service ──► Agent (rules;
 ```bash
 pip install -r requirements.txt
 cp .env.example .env            # put your TMS key in TMS_API_KEY; LLM_API_KEY is optional
-python -m pytest                # 345 tests, offline
+python -m pytest                # 360 tests, offline
 python scripts/eval.py          # 300 sample conversations through the real agent (offline)
 
 # Try it with no network: in-memory fake TMS + the 2,000 sample NDRs
@@ -64,7 +64,7 @@ LLM_MODEL=
 | M2 TMS integration | `app/tms.py` | Exponential backoff + jitter on 5xx/timeouts, sliding-window limiter at 28/min, `Retry-After` on 429, pagination, `Idempotency-Key` on every write. A write with no key is never retried after an ambiguous failure. |
 | M3 Conversation agent | `app/agent.py`, `app/nlu.py`, `app/templates.py` | Right opening per failure reason; replies in the customer's language, switching if they switch; structured outcome; reads it back and waits for YES; one reminder, then ops; polite close on refusal/abuse |
 | M4 Write-back + timeline | `app/service.py`, `app/store.py` | Deterministic idempotency key per (NDR, action, payload) + a local ledger; lost responses are retried with the same key; unknown outcomes are re-sent by the tick loop; every event goes on a per-shipment timeline |
-| M5 Ops console | `static/index.html` | Live list with filters, conversation view, human takeover/release, reply box, metrics (contacted, resolved, rescued %, time to resolve, ₹ per rescue) |
+| M5 Ops console | `static/index.html` | Live list with filters (status, reason, language, brand, needs ops), rescue journey from failed delivery to saved in TMS, conversation view, human takeover/release, reply box, plain-language timeline with optional technical details, metrics (contacted, rescued %, returns, time to resolve, ₹ per rescue) and rescue rate by reason, language and brand |
 | M6 Safety | `app/pii.py`, `app/templates.py`, `app/service.py` | PII masked before any LLM prompt and in all logs (log filter); the agent's vocabulary has no refund/discount/free-delivery wording; STOP blocks locally first, then calls the TMS opt-out, and the customer is never messaged again (also for new NDRs of the same phone) |
 | G1 Eval harness | `app/evaluation.py`, `scripts/eval.py` | Outcome accuracy by action and language, reply-language match, promise-word check, ₹ per rescued shipment |
 | G2 Per-brand config | `config/brands.json`, `app/brands.py` | Tone, allowed actions and languages per brand |
@@ -99,6 +99,8 @@ and `tests/test_flows.py` add phrasings that are not in the samples (clock times
 * Channel is a web chat (allowed by the brief). No real WhatsApp/Telegram/Twilio integration and no outbound voice call.
 * The console has no login. Put it behind your platform's auth before any real use. The SQLite DB holds customer PII by design (first-party).
 * Hindi/Tamil templates were written without a native-speaker review.
+* SQLite is wiped when the free host restarts or redeploys: chats, timelines and the local STOP block list are lost. The TMS still records the opt-out, but the bot does not yet read it back before messaging. Production needs a persistent database, so that an opt-out is never forgotten.
+* The LLM is a backup only: it is asked when the rules find nothing to act on, picks from a fixed set of intents, and can be slow or unavailable on the free tier. Nothing is written to the TMS without the customer confirming.
 
 ## Feature status
 
