@@ -132,7 +132,7 @@ None. The console at `/` and the chat at `/chat?c=<conversation_id>` have no aut
 ## AI usage log
 
 This project was built with Claude (Anthropic) as a coding assistant: it drafted the code, tests, templates and docs from the problem
-statement and pilot pack. I refined the code, ran the tests took the help of Claude as well in debugging, the 300-sample eval and the live sandbox probes myself and reviewed the results.
+statement and pilot pack. I refined the code through testing, with Claude's help in debugging as well. I ran the tests, the 300-sample eval and the live sandbox probes myself, and reviewed the results.
 At runtime the agent is rules-based. The LLM fallback is off unless `LLM_PROVIDER` and `LLM_API_KEY` are set. **On the live deployment it is on** (Gemini `gemini-3.5-flash-lite`, free tier), and is asked only about messages the rules cannot place. The message is masked first (phone numbers, pincodes, house numbers, name and address); note that Google may use free-tier prompts to improve its products. The LLM cannot opt a customer out. The 300-sample eval figures above are for rules only.
 Hindi and Tamil templates were AI-written and have not had a native-speaker review.
 
