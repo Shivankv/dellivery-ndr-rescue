@@ -171,12 +171,12 @@ TODAY = re.compile(
               _w("inniki"), _w("innaiku"), r"இன்று", r"இன்னைக்கு"]), re.I)
 
 SLOTS = {
-    "morning": re.compile("|".join([r"morning", r"before lunch", _w("subah"), _w("subha"), _w("savere"), _w("kaalai"),
-                                    _w("kalai"), _w("kaalayil"), r"सुबह", r"सवेरे", r"காலை"]), re.I),
-    "afternoon": re.compile("|".join([r"afternoon", r"after lunch", r"lunch ?time", r"\bnoon\b", _w("dopahar"), _w("dophar"),
+    "morning": re.compile("|".join([r"morning", r"\bmorn\b", r"\bmrng\b", _w("sube"), r"before lunch", _w("subah"), _w("subha"), _w("savere"), _w("kaalai"),
+                                    _w("kalai"), _w("kaalayil"), r"सुबह", r"सवेरे", r"सबेरे", r"காலை"]), re.I),
+    "afternoon": re.compile("|".join([r"afternoon", r"\baftn\b", _w("dopehar"), r"after lunch", r"lunch ?time", r"\bnoon\b", _w("dopahar"), _w("dophar"),
                                       _w("dupahar"), _w("mathiyam"), _w("madhiyam"), r"दोपहर", r"மதியம்", r"மத்தியானம்"]), re.I),
-    "evening": re.compile("|".join([r"evening", r"tonight", r"after dinner", r"after work", _w("shaam"), _w("sham"), _w("saanjh"),
-                                    _w("maalai"), _w("malai"), r"शाम", r"மாலை"]), re.I),
+    "evening": re.compile("|".join([r"evening", r"(?<!christmas )(?<!year )(?<!years )(?<!year's )\beve\b", r"\bevn?g\b", _w("saayangalam"), _w("sayangalam"), r"tonight", r"after dinner", r"after work", _w("shaam"), _w("sham"), _w("saanjh"),
+                                    _w("maalai"), _w("malai"), r"शाम", r"सायं", r"மாலை", r"சாயங்காலம்", r"சாயந்திரம்"]), re.I),
 }
 DELIVERY_VERB = re.compile(
     r"(?i)(deliver|come|send|bring|reach|attempt|try|bhej|\baa\b|\baao\b|\bjao\b|aana|dena|भेज|आ\s?(जा|इए|ओ)|आइए|डिलीवर|வாருங்கள்|வாங்க|அனுப்ப|டெலிவரி)"

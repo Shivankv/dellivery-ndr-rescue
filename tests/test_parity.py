@@ -1,6 +1,7 @@
 """The same behaviour in all four languages (English, Hinglish, Hindi, Tamil): one table per feature."""
 import pytest
 
+from app.nlu import parse
 from app.templates import render
 from tests.test_flows import say
 
@@ -213,3 +214,13 @@ async def test_why_after_an_address_change_does_not_reopen_it(env, lang):
     out = await say(env, cid, msg)
     assert out and out[0].startswith(render("why_address_updated", lang)), out
     assert len(env.tms.writes_for("AWB1", "address")) == 1
+
+
+# ---- short and colloquial words for the time of day --------------------------------------------------------------------------
+@pytest.mark.parametrize("text,slot", [
+    ("eve", "evening"), ("tue eve", "evening"), ("evng", "evening"), ("morn", "morning"), ("mrng pls", "morning"), ("aftn", "afternoon"),
+    ("sube", "morning"), ("dopehar ko", "afternoon"), ("सबेरे", "morning"), ("सायं", "evening"),
+    ("சாயங்காலம்", "evening"), ("saayangalam", "evening"),
+    ("christmas eve", None), ("new year eve", None), ("Steve", None)])
+def test_short_time_words(text, slot):
+    assert parse(text).slot == slot
