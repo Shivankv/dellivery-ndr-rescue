@@ -5,6 +5,12 @@ language (English, Hindi, Hinglish, Tamil), fixes what can be fixed (new slot, c
 writes the outcome back to the TMS **exactly once**, and gives the NDR desk a console to watch and take over.
 
 India AI Open, Round 2, FDE Build. Discovery note: [`docs/discovery.md`](docs/discovery.md). TMS API as published: [`docs/tms_api.md`](docs/tms_api.md).
+## Try it live
+
+- **Customer chat (WhatsApp-style):** https://dellivery-ndr-rescue-kh2x.onrender.com/chat. Pick a brand, a situation and a language, then reply as the customer.
+- **Ops console:** https://dellivery-ndr-rescue-kh2x.onrender.com/. Your chat appears here within a few seconds. Click it to see the conversation, the rescue journey and the timeline.
+
+No login is needed. Demo chats save to a built-in practice TMS, so no real data is changed. If the app has been asleep, the first page can take up to a minute to load.
 
 ```
 TMS NDR feed ──poll (+webhook hint)──► Service ──► Agent (rules; optional LLM fallback, PII masked)
