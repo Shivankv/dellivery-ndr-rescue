@@ -15,7 +15,8 @@ Do not blame the customer, the TMS or the model. Do not promise "it won't happen
 * Rules before LLM: deterministic on the legal/commercial risks (STOP, no promises), cheap, testable. LLM only as masked fallback.
 * Confirm-then-write: one extra message per rescue, in exchange for no mis-writes at the TMS.
 * Polling over webhooks: the TMS drops webhook events; the webhook is only a hint to poll sooner.
-* Skipped bonuses (voice call, pincode serviceability beyond the TMS check): the core had to be correct first.
+* Skipped bonus: the voice call, because the core had to be correct first. The pincode check and Hindi/Tamil replies are built.
+* Free hosting with SQLite: no cost, but a restart wipes chats and the local STOP list. The TMS still has the opt-out; reading it back before messaging is the next fix.
 
 ## 3. What to measure in week 1 of a real rollout
 * **Reach:** share of NDRs messaged within 30 minutes; first-message latency (p50/p95).

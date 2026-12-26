@@ -78,6 +78,8 @@ and only then returns the agent's reply, so the evaluation hook returns after th
 - **Resolved is not terminal for re-attempt/address/prepaid:** a customer who changes their mind gets a fresh confirm-then-write cycle. The idempotency key includes a `rev` counter so the second write is distinct, while a retried identical write still dedupes.
 - **Opt-out scope:** per TMS tenant (sha256(api_key)[:10] + phone hash), so shared test phone numbers across graders never silence each other.
 - **Explicit human request** ("speak to a human", "call me") hands off to the ops desk immediately instead of waiting for three unclear messages.
+- **A disputed change is not an instruction:** "why did you change it?" or "I never asked for this" after a finished request gets an explanation of what was confirmed, flags the chat for ops and writes nothing, in all four languages.
+- **Known gap, persistence:** SQLite on the free host is wiped on restart. The TMS keeps the opt-out, but the bot does not read it back before the first message. The fix is to check the TMS before messaging and to use a persistent database.
 
 ### Optional landmark and the numbered menu
 - **Landmark is optional.** The agent asks for it once ("optional - or reply NO LANDMARK"). A later address with no landmark, or "landmark nahin hai" / "कोई लैंडमार्क नहीं" / "அடையாளம் இல்லை", completes the address. The TMS payload carries an empty landmark; if the TMS answers 400/422 to that, the write is retried once with `"Not provided"` under its own idempotency key (`<key>-lm`).
